@@ -50,6 +50,7 @@ import {
   buildHierarchyPathJson,
   getModelAttributeFields,
   getVariantAttributeFields,
+  isNativeItemAttributeKey,
   readPhotoChoice,
   resolveTemplateDimensions,
 } from '@/lib/catalogArchetype'
@@ -533,16 +534,18 @@ export function CreateCatalogItemPage() {
         const rawWeightKg = kindNum === CatalogItemKind.Physical ? parsePriceInput(weightKg) : null
         const parsedWeightKg = rawWeightKg != null && rawWeightKg >= 0 ? rawWeightKg : null
 
-        const attrsToSerialize = isStandardProduct
-          ? (() => {
-              const withBase = upsertBaseCommercialAttributes(
-                customAttributes,
-                brand,
-                unitOfMeasure
-              )
-              return upsertNamedColorAttributes(withBase, productColors, systemColorPalette)
-            })()
-          : [...customAttributes]
+        const attrsToSerialize = (
+          isStandardProduct
+            ? (() => {
+                const withBase = upsertBaseCommercialAttributes(
+                  customAttributes,
+                  brand,
+                  unitOfMeasure
+                )
+                return upsertNamedColorAttributes(withBase, productColors, systemColorPalette)
+              })()
+            : [...customAttributes]
+        ).filter((row) => !isNativeItemAttributeKey(row.key))
         const resolvedMinOrderQty = isStandardProduct
           ? minOrderQuantity
           : readMinOrderQuantityFromCustomAttributes(customAttributes, minOrderQuantity)

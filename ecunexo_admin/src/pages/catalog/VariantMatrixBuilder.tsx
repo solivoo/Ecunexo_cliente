@@ -7,6 +7,7 @@ import { NamedColorSelect } from '@/pages/catalog/NamedColorSelect'
 import {
   findDuplicateSkuValues,
   isColorDimension,
+  isNativeItemAttributeKey,
   parseMediaValue,
   type ArchetypeAttributeField,
   type DimensionLookup,
@@ -1319,6 +1320,8 @@ export function VariantMatrixBuilder({
           if (!val || typeof val !== 'string' || !val.trim()) return
           // Tag/Tags se consolidan abajo en customAttrs.tags (array de búsqueda).
           if (isSearchTagAttributeKey(attrName)) return
+          // Nombre/descripcion/peso/SKU… van a columnas nativas, no al JSON.
+          if (isNativeItemAttributeKey(attrName)) return
 
           const rawLower = attrName.trim().toLowerCase()
           // Actividad, Temática, etc.: guardar bajo una sola clave limpia sin duplicar variantes con/sin tilde.
@@ -1340,27 +1343,6 @@ export function VariantMatrixBuilder({
       const finalTitle = r.isManualTitle && r.variantTitle.trim()
         ? r.variantTitle.trim()
         : variantNameAttr || rowLabel || r.variantTitle.trim() || 'Variante'
-
-      if (variantNameAttr) {
-        customAttrs['nombre'] = variantNameAttr
-      }
-
-      const variantDescAttr = (() => {
-        for (const [key, val] of Object.entries(r.variantAttributes ?? {})) {
-          const clean = key
-            .trim()
-            .toLowerCase()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-          if ((clean === 'descripcion' || clean === 'description') && val.trim()) {
-            return val.trim()
-          }
-        }
-        return ''
-      })()
-      if (variantDescAttr) {
-        customAttrs['descripcion'] = variantDescAttr
-      }
 
       return {
         variantTitle: finalTitle,

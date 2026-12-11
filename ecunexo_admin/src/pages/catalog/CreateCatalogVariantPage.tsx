@@ -27,6 +27,7 @@ import {
 import {
   buildDimensionValuesMap,
   getVariantAttributeFields,
+  isNativeItemAttributeKey,
   readPhotoChoice,
 } from '@/lib/catalogArchetype'
 import { VariantPhysicalFields } from '@/pages/catalog/VariantPhysicalFields'
@@ -333,12 +334,9 @@ export function CreateCatalogVariantPage() {
       for (const row of attributeValues) {
         const key = row.key.trim()
         if (!key || !row.value.trim()) continue
-        const clean = key.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        // Nombre/descripcion/peso… van a columnas nativas, no al JSON.
+        if (isNativeItemAttributeKey(key)) continue
         attributes[key] = row.value.trim()
-        if (clean === 'nombre' || clean === 'name') attributes['nombre'] = row.value.trim()
-        if (clean === 'descripcion' || clean === 'description') {
-          attributes['descripcion'] = row.value.trim()
-        }
       }
 
       const parsedWeightKg =

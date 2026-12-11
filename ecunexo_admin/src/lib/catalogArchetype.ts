@@ -4,6 +4,7 @@ import type {
   TenantMediaAssetDto,
   VariantDimensionTemplateDto,
 } from '@/types/catalogApi'
+import { isSystemBaseItemFieldKey, normalizeAttrToken } from '@/lib/catalogBaseAttributes'
 
 export type DimensionLookup = {
   values: string[]
@@ -428,7 +429,7 @@ export function getModelAttributeFields(
       lvl.attributes.forEach((attr) => {
         const clean = attr.trim()
         const lower = clean.toLowerCase()
-        if (!clean || seen.has(lower) || axisNames.has(lower)) return
+        if (!clean || seen.has(lower) || axisNames.has(lower) || isNativeItemAttributeKey(clean)) return
         seen.add(lower)
         fields.push({ key: clean, levelName: lvl.name, levelIndex: idx + 1 })
       })
@@ -441,7 +442,7 @@ export function getModelAttributeFields(
     names.forEach((attr) => {
       const clean = attr.trim()
       const lower = clean.toLowerCase()
-      if (!clean || seen.has(lower)) return
+      if (!clean || seen.has(lower) || isNativeItemAttributeKey(clean)) return
       if (resolveIsVariantAxis(map, clean, idx + 1, levels.length)) return
       if (idx === levels.length - 1) return
       seen.add(lower)
@@ -459,7 +460,25 @@ export const RESERVED_VARIANT_ATTRIBUTE_KEYS = new Set([
   'barcode',
   'codigo_de_barras',
   'código de barras',
+  'peso',
+  'peso (kg)',
+  'peso kg',
+  'weight',
+  'weightkg',
+  'nombre',
+  'name',
+  'descripcion',
+  'descripción',
+  'description',
 ])
+
+/** Claves nativas del ítem: no deben renderizarse ni persistirse como atributos de plantilla. */
+export function isNativeItemAttributeKey(rawKey: string): boolean {
+  const norm = normalizeAttrToken(rawKey)
+  if (!norm) return false
+  if (RESERVED_VARIANT_ATTRIBUTE_KEYS.has(norm)) return true
+  return isSystemBaseItemFieldKey(rawKey)
+}
 
 /** Atributos descriptivos declarados en el nivel terminal: se capturan por variante (no generan SKU). */
 export function getVariantAttributeFields(
@@ -484,7 +503,14 @@ export function getVariantAttributeFields(
     terminal.attributes.forEach((attr) => {
       const clean = attr.trim()
       const lower = clean.toLowerCase()
-      if (!clean || seen.has(lower) || axisNames.has(lower) || RESERVED_VARIANT_ATTRIBUTE_KEYS.has(lower)) return
+      if (
+        !clean ||
+        seen.has(lower) ||
+        axisNames.has(lower) ||
+        isNativeItemAttributeKey(clean)
+      ) {
+        return
+      }
       seen.add(lower)
       fields.push({ key: clean, levelName: terminal.name, levelIndex: levels.length })
     })
@@ -494,7 +520,7 @@ export function getVariantAttributeFields(
   names.forEach((attr) => {
     const clean = attr.trim()
     const lower = clean.toLowerCase()
-    if (!clean || seen.has(lower) || RESERVED_VARIANT_ATTRIBUTE_KEYS.has(lower)) return
+    if (!clean || seen.has(lower) || isNativeItemAttributeKey(clean)) return
     if (resolveIsVariantAxis(map, clean, levels.length, levels.length)) return
     seen.add(lower)
     fields.push({ key: clean, levelName: terminal.name, levelIndex: levels.length })

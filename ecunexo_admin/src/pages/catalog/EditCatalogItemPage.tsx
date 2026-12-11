@@ -17,6 +17,7 @@ import {
   buildHierarchyPathJson,
   getModelAttributeFields,
   getVariantAttributeFields,
+  isNativeItemAttributeKey,
   readPhotoChoice,
   buildVariantAdminSummary,
   isHexColorToken,
@@ -737,8 +738,7 @@ export function EditCatalogItemPage() {
                   if (idx >= 0) next[idx] = { ...next[idx], value: val }
                   else next.push({ id: `sync-${lower}`, key: k, value: val })
                 }
-                if (name.trim()) upsertAttr('nombre', name.trim())
-                if (description.trim()) upsertAttr('descripcion', description.trim())
+                // nombre/descripcion viven en columnas nativas; no reinyectar al JSON
 
                 // Añadir *_hex para atributos de color nombrados en variantes
                 for (const row of [...next]) {
@@ -797,7 +797,10 @@ export function EditCatalogItemPage() {
               ? parsedBasePrice
               : item.basePrice ?? null,
           weightKg: isMatrixParent ? null : parsedWeightKg,
-          customAttributesJson: serializeCustomAttributes(attrsWithBase, tags),
+          customAttributesJson: serializeCustomAttributes(
+            attrsWithBase.filter((row) => !isNativeItemAttributeKey(row.key)),
+            tags
+          ),
           status: Number(status) as typeof CatalogItemStatus.Active,
           familyId: item.familyId ?? null,
           hierarchyPathJson,
