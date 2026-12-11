@@ -29,6 +29,7 @@ import {
   getVariantAttributeFields,
   isNativeItemAttributeKey,
   readPhotoChoice,
+  resolveNativeFieldVisibility,
 } from '@/lib/catalogArchetype'
 import { VariantPhysicalFields } from '@/pages/catalog/VariantPhysicalFields'
 import type { CustomAttributeRow } from '@/pages/catalog/ItemCustomAttributesEditor'
@@ -181,6 +182,15 @@ export function CreateCatalogVariantPage() {
   const variantAttributeFields = useMemo(
     () => getVariantAttributeFields(familyLevels, dimensionValuesMap),
     [familyLevels, dimensionValuesMap]
+  )
+
+  const nativeVisibility = useMemo(
+    () =>
+      resolveNativeFieldVisibility(familyLevels, {
+        isStandardProduct: !familyTemplate,
+        alwaysShowSku: true,
+      }),
+    [familyLevels, familyTemplate]
   )
 
   const dimensions = useMemo<DimensionEntry[]>(() => {
@@ -573,6 +583,8 @@ export function CreateCatalogVariantPage() {
               skuError={skuAlreadyExists}
               skuErrorMessage={skuErrorMessage}
               tenantId={tenantId}
+              showBarcode={nativeVisibility.showBarcode}
+              showWeight={nativeVisibility.showWeight}
             />
           </SectionCard>
 

@@ -52,6 +52,7 @@ import {
   getVariantAttributeFields,
   isNativeItemAttributeKey,
   readPhotoChoice,
+  resolveNativeFieldVisibility,
   resolveTemplateDimensions,
 } from '@/lib/catalogArchetype'
 import {
@@ -361,13 +362,21 @@ export function CreateCatalogItemPage() {
     ? findTemplateAttributeValue(DESCRIPTION_FIELD_KEYS)
     : ''
   const derivedTemplateSku = appliedTemplate ? findTemplateAttributeValue(CODE_FIELD_KEYS) : ''
-  const hasTemplateDescriptionField = useMemo(
+
+  const nativeVisibility = useMemo(
     () =>
-      modelAttributeFields.some((f) => matchesFieldKey(f.key, DESCRIPTION_FIELD_KEYS)) ||
-      variantAttributeFields.some((f) => matchesFieldKey(f.key, DESCRIPTION_FIELD_KEYS)),
-    [modelAttributeFields, variantAttributeFields]
+      resolveNativeFieldVisibility(appliedTemplateLevels, {
+        isStandardProduct,
+        alwaysShowSku: true,
+      }),
+    [appliedTemplateLevels, isStandardProduct, systemBaseEpoch]
   )
-  const showManualDescription = isStandardProduct || !hasTemplateDescriptionField
+
+  const showManualDescription = nativeVisibility.showDescription
+  const showBarcodeField = !usesMatrix && nativeVisibility.showBarcode
+  const showWeightField =
+    !usesMatrix && kind === CatalogItemKind.Physical && nativeVisibility.showWeight
+  const showSkuField = !usesMatrix && nativeVisibility.showSku
 
   const firstVariantName = useMemo(
     () =>
@@ -965,8 +974,8 @@ export function CreateCatalogItemPage() {
                   </div>
                 ) : null}
 
-                {/* Códigos */}
-                {!usesMatrix ? (
+                {/* Códigos / nativos según plantilla */}
+                {showSkuField ? (
                   <div className="ecu-companies-form__field">
                     <TextBox
                       id="ci-sku"
@@ -991,7 +1000,7 @@ export function CreateCatalogItemPage() {
                   </div>
                 ) : null}
 
-                {!usesMatrix && (
+                {showBarcodeField ? (
                   <div className="ecu-companies-form__field">
                     <TextBox
                       id="ci-barcode"
@@ -1007,9 +1016,9 @@ export function CreateCatalogItemPage() {
                       fullWidth
                     />
                   </div>
-                )}
+                ) : null}
 
-                {!usesMatrix && kind === CatalogItemKind.Physical && (
+                {showWeightField ? (
                   <div className="ecu-companies-form__field">
                     <NumberBox
                       id="ci-weight"
@@ -1025,7 +1034,7 @@ export function CreateCatalogItemPage() {
                       fullWidth
                     />
                   </div>
-                )}
+                ) : null}
 
                 {isStandardProduct && (
                   <div className="ecu-companies-form__field">
@@ -1221,6 +1230,8 @@ export function CreateCatalogItemPage() {
                 photoScope={matrixPhotoScope}
                 variantAttributeFields={variantAttributeFields}
                 dimensionValuesMap={dimensionValuesMap}
+                showBarcode={nativeVisibility.showBarcode}
+                showWeight={nativeVisibility.showWeight}
                 onUploadMedia={handleUploadMedia}
                 onMediaError={handleMediaError}
                 onColorPaletteUpdated={async () => {

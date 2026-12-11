@@ -19,6 +19,7 @@ import {
   getVariantAttributeFields,
   isNativeItemAttributeKey,
   readPhotoChoice,
+  resolveNativeFieldVisibility,
   buildVariantAdminSummary,
   isHexColorToken,
 } from '@/lib/catalogArchetype'
@@ -245,30 +246,26 @@ export function EditCatalogItemPage() {
     [familyLevels, dimensionValuesMap]
   )
 
-  const templateCapturesDescription = useMemo(
+  const nativeVisibility = useMemo(
     () =>
-      modelAttributeFields.some((field) => {
-        const key = field.key.trim().toLowerCase()
-        return key === 'descripcion' || key.startsWith('descripcion ') || key === 'detalle' || key === 'nota' || key === 'notas'
+      resolveNativeFieldVisibility(familyLevels, {
+        isStandardProduct: !familyTemplate,
+        alwaysShowSku: true,
       }),
-    [modelAttributeFields]
+    [familyLevels, familyTemplate, systemBaseEpoch]
   )
 
-  const templateCapturesName = useMemo(
-    () =>
-      modelAttributeFields.some((field) => {
-        const key = field.key.trim().toLowerCase()
-        return key === 'nombre' || key.startsWith('nombre ') || key === 'name' || key === 'producto'
-      }),
-    [modelAttributeFields]
-  )
+  const templateCapturesName = nativeVisibility.showName
 
-  // Matriz: nombre editable + UUID; Variante: nombre + SKU propios.
-  const showDescriptionField =
-    isMatrixParent || isVariantChild || (!isVariantChild && !templateCapturesDescription)
-  const showNameField = isVariantChild || isMatrixParent || !templateCapturesName
-  const showSkuField = !isMatrixParent
-  const showBarcodeField = !isMatrixParent
+  // Nombre siempre editable; descripción/barcode/peso solo si la plantilla los declara.
+  const showDescriptionField = nativeVisibility.showDescription
+  const showNameField = true
+  const showSkuField = !isMatrixParent && nativeVisibility.showSku
+  const showBarcodeField = !isMatrixParent && nativeVisibility.showBarcode
+  const showWeightField =
+    !isMatrixParent &&
+    Number(kind) === CatalogItemKind.Physical &&
+    nativeVisibility.showWeight
 
   const variantFieldsForArchetype = useMemo(
     () =>
@@ -1198,7 +1195,7 @@ export function EditCatalogItemPage() {
                     </div>
                   ) : null}
 
-                  {!isVariantChild && !isMatrixParent ? (
+                  {!isVariantChild && showSkuField ? (
                     <div className="ecu-companies-form__field">
                       <TextBox
                         id="ei-sku"
@@ -1235,7 +1232,7 @@ export function EditCatalogItemPage() {
                     </div>
                   ) : null}
 
-                  {!isMatrixParent && Number(kind) === CatalogItemKind.Physical ? (
+                  {showWeightField ? (
                     <div className="ecu-companies-form__field">
                       <NumberBox
                         id="ei-weight"

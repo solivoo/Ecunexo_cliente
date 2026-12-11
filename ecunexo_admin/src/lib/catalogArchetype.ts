@@ -4,7 +4,11 @@ import type {
   TenantMediaAssetDto,
   VariantDimensionTemplateDto,
 } from '@/types/catalogApi'
-import { isSystemBaseItemFieldKey, normalizeAttrToken } from '@/lib/catalogBaseAttributes'
+import {
+  findConflictingSystemBaseItemAttribute,
+  isSystemBaseItemFieldKey,
+  normalizeAttrToken,
+} from '@/lib/catalogBaseAttributes'
 
 export type DimensionLookup = {
   values: string[]
@@ -478,6 +482,108 @@ export function isNativeItemAttributeKey(rawKey: string): boolean {
   if (!norm) return false
   if (RESERVED_VARIANT_ATTRIBUTE_KEYS.has(norm)) return true
   return isSystemBaseItemFieldKey(rawKey)
+}
+
+/** Fallback cuando el catálogo sys-base aún no hidrató o el alias no matchea. */
+function nativeFieldIdFromReservedKey(raw: string): string | null {
+  const norm = normalizeAttrToken(raw)
+  if (!norm) return null
+  if (norm === 'sku' || norm === 'codigo' || norm === 'código' || norm.startsWith('codigo ') || norm.startsWith('referencia')) {
+    return 'sys-base-sku'
+  }
+  if (
+    norm === 'barcode' ||
+    norm.includes('barras') ||
+    norm === 'ean' ||
+    norm === 'upc'
+  ) {
+    return 'sys-base-barcode'
+  }
+  if (norm === 'peso' || norm.startsWith('peso ') || norm === 'weight' || norm === 'weightkg') {
+    return 'sys-base-weight'
+  }
+  if (norm === 'costo' || norm === 'cost' || norm.includes('precio costo') || norm === 'costprice') {
+    return 'sys-base-cost'
+  }
+  if (norm === 'pvp' || norm === 'precio' || norm === 'price' || norm === 'precio venta') {
+    return 'sys-base-price'
+  }
+  if (norm === 'descripcion' || norm === 'description' || norm === 'detalle' || norm === 'notas' || norm === 'nota') {
+    return 'sys-base-description'
+  }
+  if (norm === 'nombre' || norm === 'name' || norm === 'titulo' || norm === 'título' || norm === 'producto') {
+    return 'sys-base-name'
+  }
+  return null
+}
+
+/** Ids `sys-base-*` declarados en cualquier nivel de la plantilla (datos o ejes). */
+export function collectDeclaredNativeFieldIds(
+  levels: readonly ProductTemplateLevel[]
+): ReadonlySet<string> {
+  const ids = new Set<string>()
+  for (const lvl of levels) {
+    for (const attr of [...(lvl.attributes ?? []), ...(lvl.axes ?? [])]) {
+      const sys = findConflictingSystemBaseItemAttribute(attr)
+      if (sys) {
+        ids.add(sys.id)
+        continue
+      }
+      const fallback = nativeFieldIdFromReservedKey(attr)
+      if (fallback) ids.add(fallback)
+    }
+  }
+  return ids
+}
+
+export function templateDeclaresNativeField(
+  levels: readonly ProductTemplateLevel[],
+  fieldId: string
+): boolean {
+  return collectDeclaredNativeFieldIds(levels).has(fieldId)
+}
+
+export type NativeFieldVisibility = {
+  showSku: boolean
+  showBarcode: boolean
+  showWeight: boolean
+  showCost: boolean
+  showPrice: boolean
+  showDescription: boolean
+  showName: boolean
+}
+
+/**
+ * Visibilidad de columnas nativas según plantilla.
+ * Producto estándar (sin plantilla): todos visibles.
+ * Con plantilla: solo los declarados; SKU físico siempre (inventario).
+ */
+export function resolveNativeFieldVisibility(
+  levels: readonly ProductTemplateLevel[],
+  opts?: { isStandardProduct?: boolean; alwaysShowSku?: boolean }
+): NativeFieldVisibility {
+  const alwaysShowSku = opts?.alwaysShowSku !== false
+  if (opts?.isStandardProduct || levels.length === 0) {
+    return {
+      showSku: true,
+      showBarcode: true,
+      showWeight: true,
+      showCost: true,
+      showPrice: true,
+      showDescription: true,
+      showName: true,
+    }
+  }
+  const declared = collectDeclaredNativeFieldIds(levels)
+  return {
+    showSku: alwaysShowSku || declared.has('sys-base-sku'),
+    showBarcode: declared.has('sys-base-barcode'),
+    showWeight: declared.has('sys-base-weight'),
+    showCost: declared.has('sys-base-cost'),
+    showPrice: declared.has('sys-base-price'),
+    showDescription: declared.has('sys-base-description'),
+    showName: declared.has('sys-base-name'),
+  }
 }
 
 /** Atributos descriptivos declarados en el nivel terminal: se capturan por variante (no generan SKU). */

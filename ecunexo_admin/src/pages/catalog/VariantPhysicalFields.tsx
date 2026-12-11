@@ -53,6 +53,9 @@ export type VariantPhysicalFieldsProps = {
   readonly onPaletteUpdated?: () => void | Promise<void>
   readonly searchTags?: readonly string[]
   readonly onChangeSearchTags?: (tags: string[]) => void
+  /** Columnas nativas opcionales (según plantilla). Default: visibles si hay handler. */
+  readonly showBarcode?: boolean
+  readonly showWeight?: boolean
 }
 
 function normalizeKey(key: string): string {
@@ -107,6 +110,8 @@ export function VariantPhysicalFields({
   onPaletteUpdated,
   searchTags,
   onChangeSearchTags,
+  showBarcode = true,
+  showWeight = true,
 }: VariantPhysicalFieldsProps) {
   const [namedColorDim, setNamedColorDim] = useState<string | null>(null)
   const [namedColorBusy, setNamedColorBusy] = useState(false)
@@ -230,20 +235,22 @@ export function VariantPhysicalFields({
         )
       })}
 
-      <div className="ecu-variant-sub-item-field">
-        <label className="ecu-variant-sub-item-label">Cód. Barras</label>
-        <TextBox
-          size="sm"
-          variant="outline"
-          value={barcode}
-          onChange={(e: ChangeEvent<HTMLInputElement>) =>
-            onBarcodeChange(e.target.value.toUpperCase())
-          }
-          placeholder="EAN / UPC (opc.)"
-          disabled={disabled}
-          fullWidth
-        />
-      </div>
+      {showBarcode ? (
+        <div className="ecu-variant-sub-item-field">
+          <label className="ecu-variant-sub-item-label">Cód. Barras</label>
+          <TextBox
+            size="sm"
+            variant="outline"
+            value={barcode}
+            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+              onBarcodeChange(e.target.value.toUpperCase())
+            }
+            placeholder="EAN / UPC (opc.)"
+            disabled={disabled}
+            fullWidth
+          />
+        </div>
+      ) : null}
 
       {onCostPriceChange && (
         <div className="ecu-variant-sub-item-field">
@@ -279,7 +286,7 @@ export function VariantPhysicalFields({
         </div>
       )}
 
-      {onWeightKgChange && (
+      {showWeight && onWeightKgChange ? (
         <div className="ecu-variant-sub-item-field">
           <label className="ecu-variant-sub-item-label">Peso (kg)</label>
           <NumberBox
@@ -294,7 +301,7 @@ export function VariantPhysicalFields({
             fullWidth
           />
         </div>
-      )}
+      ) : null}
 
       {(onCostPriceChange || onBasePriceChange) && (
         <div className="ecu-variant-sub-item-field">

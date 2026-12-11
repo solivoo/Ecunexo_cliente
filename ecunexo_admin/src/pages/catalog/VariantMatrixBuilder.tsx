@@ -140,6 +140,9 @@ export type VariantMatrixBuilderProps = {
   onColorPaletteUpdated?: () => void | Promise<void>
   /** Sin banner interno cuando ya está dentro de una SectionCard. */
   embedded?: boolean
+  /** Columnas nativas opcionales (según plantilla). Default: visibles. */
+  showBarcode?: boolean
+  showWeight?: boolean
 }
 
 
@@ -241,6 +244,8 @@ export function VariantMatrixBuilder({
   onMediaError,
   onColorPaletteUpdated,
   embedded = false,
+  showBarcode = true,
+  showWeight = true,
 }: VariantMatrixBuilderProps) {
   const toast = useToast()
 
@@ -1679,39 +1684,43 @@ export function VariantMatrixBuilder({
                         )
                       })}
 
-                      {/* Cód. Barras */}
-                      <div className="ecu-variant-sub-item-field">
-                        <label className="ecu-variant-sub-item-label">Cód. Barras</label>
-                        <TextBox
-                          size="sm"
-                          variant="outline"
-                          value={row.barcode}
-                          onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                            updateRow(row.id, 'barcode', e.target.value)
-                          }
-                          placeholder="EAN / UPC (opc.)"
-                          disabled={disabled}
-                          fullWidth
-                        />
-                      </div>
+                      {/* Cód. Barras (solo si la plantilla lo declara) */}
+                      {showBarcode ? (
+                        <div className="ecu-variant-sub-item-field">
+                          <label className="ecu-variant-sub-item-label">Cód. Barras</label>
+                          <TextBox
+                            size="sm"
+                            variant="outline"
+                            value={row.barcode}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                              updateRow(row.id, 'barcode', e.target.value)
+                            }
+                            placeholder="EAN / UPC (opc.)"
+                            disabled={disabled}
+                            fullWidth
+                          />
+                        </div>
+                      ) : null}
 
-                      {/* Peso (kg) */}
-                      <div className="ecu-variant-sub-item-field">
-                        <label className="ecu-variant-sub-item-label">Peso (kg)</label>
-                        <NumberBox
-                          size="sm"
-                          variant="outline"
-                          min={0}
-                          step={0.01}
-                          value={row.weightKg ? Number(row.weightKg) : undefined}
-                          onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                            updateRow(row.id, 'weightKg', e.target.value)
-                          }
-                          placeholder="0.00"
-                          disabled={disabled}
-                          fullWidth
-                        />
-                      </div>
+                      {/* Peso (kg) (solo si la plantilla lo declara) */}
+                      {showWeight ? (
+                        <div className="ecu-variant-sub-item-field">
+                          <label className="ecu-variant-sub-item-label">Peso (kg)</label>
+                          <NumberBox
+                            size="sm"
+                            variant="outline"
+                            min={0}
+                            step={0.01}
+                            value={row.weightKg ? Number(row.weightKg) : undefined}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                              updateRow(row.id, 'weightKg', e.target.value)
+                            }
+                            placeholder="0.00"
+                            disabled={disabled}
+                            fullWidth
+                          />
+                        </div>
+                      ) : null}
 
                       {/* Atributos del nivel terminal (Color va al final vía orderedVariantAttributeFields) */}
                       {variantFieldsAfterSku.map((field) => {
