@@ -12,7 +12,6 @@ import {
 } from '@/lib/catalogArchetype'
 import {
   findSystemBaseAttribute,
-  getSystemItemFieldLabels,
   isSystemBaseItemFieldKey,
 } from '@/lib/catalogBaseAttributes'
 
@@ -122,8 +121,6 @@ export function HierarchyTemplateTreeBuilder({
     commit(levels.map((lvl, i) => (i === index ? { ...lvl, ...patch } : lvl)))
   }
 
-  const systemItemFields = useMemo(() => getSystemItemFieldLabels(), [availableAttributes])
-
   const addToList = (index: number, list: 'attributes' | 'axes', rawName: string) => {
     const name = rawName.trim()
     if (!name) return
@@ -191,60 +188,6 @@ export function HierarchyTemplateTreeBuilder({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      {systemItemFields.length > 0 ? (
-        <div
-          style={{
-            borderRadius: '12px',
-            border: '1px dashed color-mix(in srgb, var(--shell-primary, #2563eb) 35%, transparent)',
-            background: 'color-mix(in srgb, var(--shell-primary, #2563eb) 6%, var(--glb-surface, #fff))',
-            padding: '1rem 1.1rem',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.65rem',
-          }}
-        >
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Campos del producto (siempre)</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--glb-muted, #64748b)', marginTop: '0.15rem' }}>
-              Vienen en cada ítem. No forman parte de la jerarquía de la plantilla y no se pueden quitar.
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-            {systemItemFields.map((label) => (
-              <span
-                key={label}
-                title="Campo nativo del ítem"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  padding: '0.25rem 0.65rem',
-                  borderRadius: '999px',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
-                  background: 'var(--glb-surface, #fff)',
-                  border: '1px solid color-mix(in srgb, var(--shell-primary, #2563eb) 30%, transparent)',
-                  color: 'var(--glb-text)',
-                }}
-              >
-                {label}
-                <span
-                  style={{
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
-                    letterSpacing: '0.02em',
-                    textTransform: 'uppercase',
-                    color: 'var(--shell-primary, #2563eb)',
-                  }}
-                >
-                  fijo
-                </span>
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
       {levels.map((lvl, index) => (
         <div
           key={lvl.id}
