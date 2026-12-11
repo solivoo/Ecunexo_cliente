@@ -121,6 +121,13 @@ export function isSystemBaseItemFieldKey(rawKey: string): boolean {
   return Boolean(findConflictingSystemBaseItemAttribute(rawKey))
 }
 
+/** Campos nativos del ítem (nombre, SKU, descripción, etc.) para mostrar fijos en plantillas. */
+export function getSystemItemFieldLabels(): readonly string[] {
+  return catalog
+    .filter((attr) => attr.systemRole === 'item-field')
+    .map((attr) => attr.name)
+}
+
 export function isVariantBuiltInColumnKey(rawKey: string): boolean {
   const sys = findConflictingSystemBaseItemAttribute(rawKey)
   return Boolean(sys && VARIANT_BUILTIN_COLUMN_IDS.has(sys.id))

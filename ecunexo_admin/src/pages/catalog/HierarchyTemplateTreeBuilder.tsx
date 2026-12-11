@@ -10,7 +10,11 @@ import {
   writePhotoChoice,
   type TemplatePhotoChoice,
 } from '@/lib/catalogArchetype'
-import { findSystemBaseAttribute } from '@/lib/catalogBaseAttributes'
+import {
+  findSystemBaseAttribute,
+  getSystemItemFieldLabels,
+  isSystemBaseItemFieldKey,
+} from '@/lib/catalogBaseAttributes'
 
 export type CreateAttributeTarget = {
   levelIndex: number
@@ -118,9 +122,20 @@ export function HierarchyTemplateTreeBuilder({
     commit(levels.map((lvl, i) => (i === index ? { ...lvl, ...patch } : lvl)))
   }
 
+  const systemItemFields = useMemo(() => getSystemItemFieldLabels(), [availableAttributes])
+
   const addToList = (index: number, list: 'attributes' | 'axes', rawName: string) => {
     const name = rawName.trim()
     if (!name) return
+
+    if (isSystemBaseItemFieldKey(name)) {
+      toast.show({
+        title: 'Campo del producto',
+        message: `«${name}» ya viene en cada ítem y no se agrega a la plantilla.`,
+        variant: 'warning',
+      })
+      return
+    }
 
     const key = name.toLowerCase()
     if (usedNames(levels).has(key)) return
@@ -142,6 +157,7 @@ export function HierarchyTemplateTreeBuilder({
   }
 
   const removeFromList = (index: number, list: 'attributes' | 'axes', name: string) => {
+    if (isSystemBaseItemFieldKey(name)) return
     const level = levels[index]
     const key = name.trim().toLowerCase()
     const current = list === 'axes' ? (level.axes ?? []) : level.attributes
@@ -149,6 +165,7 @@ export function HierarchyTemplateTreeBuilder({
   }
 
   const moveAcross = (index: number, from: 'attributes' | 'axes', name: string) => {
+    if (isSystemBaseItemFieldKey(name)) return
     const to = from === 'attributes' ? 'axes' : 'attributes'
     const level = levels[index]
     const key = name.trim().toLowerCase()
@@ -162,6 +179,7 @@ export function HierarchyTemplateTreeBuilder({
   const dictionaryOptions = () => {
     const taken = usedNames(levels)
     return availableAttributes
+      .filter((attr) => !isSystemBaseItemFieldKey(attr.name))
       .filter((attr) => !taken.has(attr.name.trim().toLowerCase()))
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
@@ -173,6 +191,60 @@ export function HierarchyTemplateTreeBuilder({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      {systemItemFields.length > 0 ? (
+        <div
+          style={{
+            borderRadius: '12px',
+            border: '1px dashed color-mix(in srgb, var(--shell-primary, #2563eb) 35%, transparent)',
+            background: 'color-mix(in srgb, var(--shell-primary, #2563eb) 6%, var(--glb-surface, #fff))',
+            padding: '1rem 1.1rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.65rem',
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Campos del producto (siempre)</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--glb-muted, #64748b)', marginTop: '0.15rem' }}>
+              Vienen en cada ítem. No forman parte de la jerarquía de la plantilla y no se pueden quitar.
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+            {systemItemFields.map((label) => (
+              <span
+                key={label}
+                title="Campo nativo del ítem"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.25rem 0.65rem',
+                  borderRadius: '999px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  background: 'var(--glb-surface, #fff)',
+                  border: '1px solid color-mix(in srgb, var(--shell-primary, #2563eb) 30%, transparent)',
+                  color: 'var(--glb-text)',
+                }}
+              >
+                {label}
+                <span
+                  style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.02em',
+                    textTransform: 'uppercase',
+                    color: 'var(--shell-primary, #2563eb)',
+                  }}
+                >
+                  fijo
+                </span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {levels.map((lvl, index) => (
         <div
           key={lvl.id}
@@ -261,6 +333,7 @@ export function HierarchyTemplateTreeBuilder({
             items={lvl.attributes}
             disabled={disabled}
             options={dictionaryOptions()}
+            isLocked={isSystemBaseItemFieldKey}
             onPick={(name) => addToList(index, 'attributes', name)}
             onCreateAttribute={
               onRequestCreateAttribute
@@ -278,6 +351,7 @@ export function HierarchyTemplateTreeBuilder({
             items={lvl.axes ?? []}
             disabled={disabled}
             options={dictionaryOptions()}
+            isLocked={isSystemBaseItemFieldKey}
             onPick={(name) => addToList(index, 'axes', name)}
             onCreateAttribute={
               onRequestCreateAttribute
@@ -403,6 +477,7 @@ function LevelList({
   items,
   disabled,
   options,
+  isLocked,
   onPick,
   onCreateAttribute,
   onRemove,
@@ -414,6 +489,7 @@ function LevelList({
   items: readonly string[]
   disabled: boolean
   options: { value: string; label: string }[]
+  isLocked?: (name: string) => boolean
   onPick: (name: string) => void
   onCreateAttribute?: () => void
   onRemove: (name: string) => void
@@ -474,46 +550,66 @@ function LevelList({
           <span style={{ fontSize: '0.78rem', color: 'var(--glb-muted)' }}>Ninguno todavía.</span>
         ) : (
           items.map((item) => {
+            const locked = isLocked?.(item) === true
             return (
               <span
                 key={item}
+                title={locked ? 'Campo nativo del ítem (no se puede quitar)' : undefined}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '0.35rem',
-                  padding: '0.2rem 0.45rem 0.2rem 0.6rem',
+                  padding: locked ? '0.25rem 0.65rem' : '0.2rem 0.45rem 0.2rem 0.6rem',
                   borderRadius: '999px',
                   fontSize: '0.78rem',
                   fontWeight: 600,
                   background: 'var(--glb-surface, #fff)',
-                  border: '1px solid var(--shell-border, rgba(0,0,0,0.1))',
+                  border: locked
+                    ? '1px solid color-mix(in srgb, var(--shell-primary, #2563eb) 30%, transparent)'
+                    : '1px solid var(--shell-border, rgba(0,0,0,0.1))',
                 }}
               >
                 {item}
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onMove(item)}
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'var(--shell-primary, #2563eb)',
-                    cursor: 'pointer',
-                    fontSize: '0.72rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  {moveLabel}
-                </button>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onRemove(item)}
-                  aria-label={`Quitar ${item}`}
-                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', display: 'inline-flex' }}
-                >
-                  <X size={13} />
-                </button>
+                {locked ? (
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.02em',
+                      textTransform: 'uppercase',
+                      color: 'var(--shell-primary, #2563eb)',
+                    }}
+                  >
+                    fijo
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onMove(item)}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--shell-primary, #2563eb)',
+                        cursor: 'pointer',
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {moveLabel}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onRemove(item)}
+                      aria-label={`Quitar ${item}`}
+                      style={{ border: 'none', background: 'transparent', cursor: 'pointer', display: 'inline-flex' }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </>
+                )}
               </span>
             )
           })

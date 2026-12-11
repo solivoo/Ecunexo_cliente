@@ -592,7 +592,7 @@ export function CatalogItemsGrid({
       renderCard={renderCard}
       onCardSelect={(row) => {
         if (canEdit) {
-          navigate(`/catalogo/items/${row.id}`)
+          void navigate(`/catalogo/items/${row.id}`)
         }
       }}
       loading={loading}
