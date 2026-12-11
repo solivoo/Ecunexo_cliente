@@ -132,7 +132,6 @@ const TEMPLATE_HIERARCHY_EXCLUDED_IDS = new Set([
   'sys-base-barcode',
   'sys-base-cost',
   'sys-base-price',
-  'sys-base-description',
   'sys-base-weight',
 ])
 
