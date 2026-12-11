@@ -12,7 +12,8 @@ import {
 } from '@/lib/catalogArchetype'
 import {
   findSystemBaseAttribute,
-  isSystemBaseItemFieldKey,
+  isExcludedFromTemplateHierarchy,
+  normalizeAttrToken,
 } from '@/lib/catalogBaseAttributes'
 
 export type CreateAttributeTarget = {
@@ -125,10 +126,10 @@ export function HierarchyTemplateTreeBuilder({
     const name = rawName.trim()
     if (!name) return
 
-    if (isSystemBaseItemFieldKey(name)) {
+    if (isExcludedFromTemplateHierarchy(name)) {
       toast.show({
         title: 'Campo del producto',
-        message: `«${name}» ya viene en cada ítem y no se agrega a la plantilla.`,
+        message: `«${name}» ya es un campo nativo del ítem; úsalo al crear/editar el producto, no en la plantilla.`,
         variant: 'warning',
       })
       return
@@ -154,7 +155,7 @@ export function HierarchyTemplateTreeBuilder({
   }
 
   const removeFromList = (index: number, list: 'attributes' | 'axes', name: string) => {
-    if (isSystemBaseItemFieldKey(name)) return
+    if (isExcludedFromTemplateHierarchy(name)) return
     const level = levels[index]
     const key = name.trim().toLowerCase()
     const current = list === 'axes' ? (level.axes ?? []) : level.attributes
@@ -162,7 +163,7 @@ export function HierarchyTemplateTreeBuilder({
   }
 
   const moveAcross = (index: number, from: 'attributes' | 'axes', name: string) => {
-    if (isSystemBaseItemFieldKey(name)) return
+    if (isExcludedFromTemplateHierarchy(name)) return
     const to = from === 'attributes' ? 'axes' : 'attributes'
     const level = levels[index]
     const key = name.trim().toLowerCase()
@@ -175,15 +176,24 @@ export function HierarchyTemplateTreeBuilder({
 
   const dictionaryOptions = () => {
     const taken = usedNames(levels)
-    return availableAttributes
-      .filter((attr) => !isSystemBaseItemFieldKey(attr.name))
-      .filter((attr) => !taken.has(attr.name.trim().toLowerCase()))
+    const seen = new Set<string>()
+    const options: { value: string; label: string }[] = []
+    const sorted = availableAttributes
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
-      .map((attr) => ({
+    for (const attr of sorted) {
+      if (isExcludedFromTemplateHierarchy(attr.name)) continue
+      const norm = normalizeAttrToken(attr.name)
+      if (!norm || taken.has(attr.name.trim().toLowerCase()) || taken.has(norm) || seen.has(norm)) {
+        continue
+      }
+      seen.add(norm)
+      options.push({
         value: attr.name,
         label: attr.isSystemBase ? `${attr.name} (Base)` : attr.name,
-      }))
+      })
+    }
+    return options
   }
 
   return (
@@ -276,7 +286,7 @@ export function HierarchyTemplateTreeBuilder({
             items={lvl.attributes}
             disabled={disabled}
             options={dictionaryOptions()}
-            isLocked={isSystemBaseItemFieldKey}
+            isLocked={isExcludedFromTemplateHierarchy}
             onPick={(name) => addToList(index, 'attributes', name)}
             onCreateAttribute={
               onRequestCreateAttribute
@@ -294,7 +304,7 @@ export function HierarchyTemplateTreeBuilder({
             items={lvl.axes ?? []}
             disabled={disabled}
             options={dictionaryOptions()}
-            isLocked={isSystemBaseItemFieldKey}
+            isLocked={isExcludedFromTemplateHierarchy}
             onPick={(name) => addToList(index, 'axes', name)}
             onCreateAttribute={
               onRequestCreateAttribute

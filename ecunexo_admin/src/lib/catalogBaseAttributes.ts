@@ -121,6 +121,26 @@ export function isSystemBaseItemFieldKey(rawKey: string): boolean {
   return Boolean(findConflictingSystemBaseItemAttribute(rawKey))
 }
 
+/**
+ * Campos nativos con columna propia que no deben ir en la jerarquía de plantilla
+ * (evitan duplicar name/description/sku…). Marca / UoM sí pueden usarse en plantilla.
+ */
+const TEMPLATE_HIERARCHY_EXCLUDED_IDS = new Set([
+  'sys-base-kind',
+  'sys-base-name',
+  'sys-base-sku',
+  'sys-base-barcode',
+  'sys-base-cost',
+  'sys-base-price',
+  'sys-base-description',
+  'sys-base-weight',
+])
+
+export function isExcludedFromTemplateHierarchy(rawKey: string): boolean {
+  const sys = findConflictingSystemBaseItemAttribute(rawKey)
+  return Boolean(sys && TEMPLATE_HIERARCHY_EXCLUDED_IDS.has(sys.id))
+}
+
 export function isVariantBuiltInColumnKey(rawKey: string): boolean {
   const sys = findConflictingSystemBaseItemAttribute(rawKey)
   return Boolean(sys && VARIANT_BUILTIN_COLUMN_IDS.has(sys.id))

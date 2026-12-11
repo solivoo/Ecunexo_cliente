@@ -26,7 +26,7 @@ import {
   ensureSystemBaseAttributesLoaded,
   findConflictingSystemBaseItemAttribute,
   getTemplateDictionaryAttributes,
-  isSystemBaseItemFieldKey,
+  isExcludedFromTemplateHierarchy,
 } from '@/lib/catalogBaseAttributes'
 import {
   ATTRIBUTE_KINDS,
@@ -204,7 +204,7 @@ export function ProductTemplateBuilderPage() {
               (lvl) => ({
                 ...lvl,
                 attributes: (lvl.attributes ?? []).filter(
-                  (attr) => !isSystemBaseItemFieldKey(attr)
+                  (attr) => !isExcludedFromTemplateHierarchy(attr)
                 ),
               })
             )
@@ -284,7 +284,7 @@ export function ProductTemplateBuilderPage() {
     try {
       const cleanedLevels = levels.map((level) => ({
         ...level,
-        attributes: level.attributes.filter((current) => !isSystemBaseItemFieldKey(current)),
+        attributes: level.attributes.filter((current) => !isExcludedFromTemplateHierarchy(current)),
       }))
       const hierarchyTreeJson = JSON.stringify(cleanedLevels)
       const payload = {
