@@ -22,6 +22,8 @@ type ArchetypeModelFieldsProps = {
   searchTags?: readonly string[]
   onChangeSearchTags?: (tags: string[]) => void
   suggestedSearchTags?: readonly string[]
+  /** Mantener el orden de `fields` (plantilla). Default false = agrupar por tipo de control. */
+  preserveOrder?: boolean
 }
 
 function isSearchTagFieldKey(key: string): boolean {
@@ -135,8 +137,19 @@ export function ArchetypeModelFields({
   searchTags,
   onChangeSearchTags,
   suggestedSearchTags = [],
+  preserveOrder = false,
 }: ArchetypeModelFieldsProps) {
   const groups = useMemo(() => {
+    if (preserveOrder) {
+      return [
+        {
+          key: 'ordered' as FieldGroupKey,
+          title: '',
+          gridClass: 'ecu-companies-form__grid--dynamic',
+          fields: [...fields],
+        },
+      ]
+    }
     const map = new Map<FieldGroupKey, ArchetypeAttributeField[]>()
     for (const field of fields) {
       const lookup = dimensionValuesMap.get(field.key.trim().toLowerCase())
@@ -155,7 +168,7 @@ export function ArchetypeModelFields({
       ...GROUP_META[key],
       fields: map.get(key) ?? [],
     })).filter((group) => group.fields.length > 0)
-  }, [dimensionValuesMap, fields])
+  }, [dimensionValuesMap, fields, preserveOrder])
 
   if (fields.length === 0) return null
 
@@ -167,7 +180,7 @@ export function ArchetypeModelFields({
     return values.find((r) => norm(r.key) === target)?.value ?? ''
   }
 
-  const showGroupTitles = groups.length > 1
+  const showGroupTitles = !preserveOrder && groups.length > 1
 
   const renderField = (field: ArchetypeAttributeField) => {
     const lookup = dimensionValuesMap.get(field.key.trim().toLowerCase())
@@ -299,6 +312,11 @@ export function ArchetypeModelFields({
         </span>
       </div>
     )
+  }
+
+  // bare + preserveOrder: los campos entran al grid del padre (formulario por plantilla).
+  if (bare && preserveOrder) {
+    return <>{fields.map(renderField)}</>
   }
 
   return (

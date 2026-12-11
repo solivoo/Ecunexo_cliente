@@ -586,6 +586,155 @@ export function resolveNativeFieldVisibility(
   }
 }
 
+export type TemplateFormSlot =
+  | {
+      kind: 'native'
+      fieldId: string
+      label: string
+      levelName: string
+      levelIndex: number
+    }
+  | {
+      kind: 'attribute'
+      field: ArchetypeAttributeField
+    }
+
+export type TemplateFormSlotScope = 'model' | 'variant'
+
+export type TemplateFormSlotGroup = {
+  levelKey: string
+  levelName: string
+  levelIndex: number
+  slots: TemplateFormSlot[]
+}
+
+function resolveNativeFieldId(attr: string): string | null {
+  const sys = findConflictingSystemBaseItemAttribute(attr)
+  if (sys) return sys.id
+  return nativeFieldIdFromReservedKey(attr)
+}
+
+/**
+ * Slots ordenados según la plantilla (nativos + atributos, sin reordenar por tipo).
+ * - model: ficha del producto (sin nivel terminal si hay ejes físicos).
+ * - variant: attrs/nativos del terminal cuando hay ejes (la matriz usa dimensiones aparte).
+ */
+export function buildTemplateFormSlots(
+  levels: readonly ProductTemplateLevel[],
+  scope: TemplateFormSlotScope,
+  opts?: { ensureSku?: boolean; ensureName?: boolean }
+): TemplateFormSlot[] {
+  if (levels.length === 0) return []
+
+  const declaresAxes = templateDeclaresAxes(levels)
+  const axisNames = new Set(
+    levels
+      .flatMap((lvl) => (lvl.axes ?? []).map((name) => name.trim().toLowerCase()))
+      .filter(Boolean)
+  )
+  const hasAnyAxes = axisNames.size > 0
+  const terminalIndex = levels.length - 1
+  const slots: TemplateFormSlot[] = []
+  const seenNative = new Set<string>()
+  const seenAttr = new Set<string>()
+
+  const pushAttr = (attr: string, levelName: string, levelIndex: number) => {
+    const clean = attr.trim()
+    if (!clean) return
+    const lower = clean.toLowerCase()
+    if (axisNames.has(lower)) return
+
+    const nativeId = resolveNativeFieldId(clean)
+    if (nativeId) {
+      if (seenNative.has(nativeId)) return
+      seenNative.add(nativeId)
+      slots.push({
+        kind: 'native',
+        fieldId: nativeId,
+        label: clean,
+        levelName,
+        levelIndex,
+      })
+      return
+    }
+
+    if (seenAttr.has(lower)) return
+    seenAttr.add(lower)
+    slots.push({
+      kind: 'attribute',
+      field: { key: clean, levelName, levelIndex },
+    })
+  }
+
+  if (scope === 'variant') {
+    if (!declaresAxes || !hasAnyAxes) return []
+    const terminal = levels[terminalIndex]
+    ;(terminal.attributes ?? []).forEach((attr) =>
+      pushAttr(attr, terminal.name, levels.length)
+    )
+    return slots
+  }
+
+  levels.forEach((lvl, idx) => {
+    if (declaresAxes && hasAnyAxes && idx === terminalIndex) return
+    ;(lvl.attributes ?? []).forEach((attr) => pushAttr(attr, lvl.name, idx + 1))
+  })
+
+  const defaultLevelName = levels[0]?.name?.trim() || 'Producto'
+  if (opts?.ensureName && !seenNative.has('sys-base-name')) {
+    slots.unshift({
+      kind: 'native',
+      fieldId: 'sys-base-name',
+      label: 'Nombre del producto',
+      levelName: defaultLevelName,
+      levelIndex: 1,
+    })
+    seenNative.add('sys-base-name')
+  }
+  if (opts?.ensureSku && !seenNative.has('sys-base-sku')) {
+    const skuSlot: TemplateFormSlot = {
+      kind: 'native',
+      fieldId: 'sys-base-sku',
+      label: 'SKU',
+      levelName: defaultLevelName,
+      levelIndex: 1,
+    }
+    const nameIdx = slots.findIndex(
+      (s) => s.kind === 'native' && s.fieldId === 'sys-base-name'
+    )
+    if (nameIdx >= 0) slots.splice(nameIdx + 1, 0, skuSlot)
+    else slots.unshift(skuSlot)
+  }
+
+  return slots
+}
+
+export function groupTemplateFormSlotsByLevel(
+  slots: readonly TemplateFormSlot[]
+): TemplateFormSlotGroup[] {
+  const groups: TemplateFormSlotGroup[] = []
+  for (const slot of slots) {
+    const levelName = slot.kind === 'native' ? slot.levelName : slot.field.levelName
+    const levelIndex = slot.kind === 'native' ? slot.levelIndex : slot.field.levelIndex
+    const levelKey = `${levelIndex}:${levelName}`
+    const last = groups[groups.length - 1]
+    if (last?.levelKey === levelKey) last.slots.push(slot)
+    else groups.push({ levelKey, levelName, levelIndex, slots: [slot] })
+  }
+  return groups
+}
+
+/** Nativos presentes en una lista de slots (p. ej. scope variant → flags de matriz). */
+export function nativeFieldIdsFromSlots(
+  slots: readonly TemplateFormSlot[]
+): ReadonlySet<string> {
+  const ids = new Set<string>()
+  for (const slot of slots) {
+    if (slot.kind === 'native') ids.add(slot.fieldId)
+  }
+  return ids
+}
+
 /** Atributos descriptivos declarados en el nivel terminal: se capturan por variante (no generan SKU). */
 export function getVariantAttributeFields(
   levels: readonly ProductTemplateLevel[],

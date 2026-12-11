@@ -48,11 +48,12 @@ import { CatalogPricingMarginBar, parsePriceInput } from '@/pages/catalog/Catalo
 import {
   buildDimensionValuesMap,
   buildHierarchyPathJson,
+  buildTemplateFormSlots,
   getModelAttributeFields,
-  getVariantAttributeFields,
+  groupTemplateFormSlotsByLevel,
   isNativeItemAttributeKey,
+  nativeFieldIdsFromSlots,
   readPhotoChoice,
-  resolveNativeFieldVisibility,
   resolveTemplateDimensions,
 } from '@/lib/catalogArchetype'
 import {
@@ -66,8 +67,8 @@ import {
   paletteFromDimensionMap,
   upsertNamedColorAttributes,
 } from '@/lib/catalogNamedColors'
-import { ArchetypeModelFields } from '@/pages/catalog/ArchetypeModelFields'
 import { NamedColorSelect } from '@/pages/catalog/NamedColorSelect'
+import { TemplateFormSlotsFields } from '@/pages/catalog/TemplateFormSlotsFields'
 
 const NAME_FIELD_KEYS = ['nombre', 'nombre del producto', 'nombre producto', 'name', 'producto', 'titulo', 'título']
 const DESCRIPTION_FIELD_KEYS = ['descripcion', 'descripción', 'detalle', 'notas', 'nota']
@@ -234,11 +235,6 @@ export function CreateCatalogItemPage() {
     [appliedTemplateLevels, dimensionValuesMap]
   )
 
-  const variantAttributeFields = useMemo(
-    () => getVariantAttributeFields(appliedTemplateLevels, dimensionValuesMap),
-    [appliedTemplateLevels, dimensionValuesMap]
-  )
-
   const setAttributeValue = useCallback((key: string, value: string) => {
     const lower = key.trim().toLowerCase()
     setCustomAttributes((prev) => {
@@ -300,48 +296,43 @@ export function CreateCatalogItemPage() {
   const matrixPhotoScope =
     photoChoice === 'group' ? 'group' : photoChoice === 'variant' ? 'variant' : 'model'
 
-  const modelFieldGroups = useMemo(() => {
-    const isColorField = (field: (typeof modelAttributeFields)[number]) => {
-      const lower = field.key.trim().toLowerCase()
-      const lookup = dimensionValuesMap.get(lower)
-      const dt = (lookup?.dataType ?? '').toLowerCase()
-      return (
-        dt === 'color' ||
-        dt === 'colorlist' ||
-        lower === 'color' ||
-        lower === 'colores' ||
-        Boolean(lookup?.isColor)
-      )
-    }
-
-    const colorFields: typeof modelAttributeFields = []
-    const rest: typeof modelAttributeFields = []
-    for (const field of modelAttributeFields) {
-      if (isColorField(field)) colorFields.push(field)
-      else rest.push(field)
-    }
-
-    // Por nivel; Color siempre al final (como producto estándar).
-    const groups: { key: string; title: string; fields: typeof modelAttributeFields }[] = []
-    for (const field of rest) {
-      const key = String(field.levelIndex)
-      const last = groups[groups.length - 1]
-      if (last?.key === key) last.fields.push(field)
-      else groups.push({ key, title: field.levelName || `Nivel ${field.levelIndex}`, fields: [field] })
-    }
-    if (colorFields.length > 0) {
-      groups.push({ key: 'color', title: 'Color', fields: colorFields })
-    }
-    return groups
-  }, [dimensionValuesMap, modelAttributeFields])
-
-  const hasTemplateNameField = useMemo(
-    () => modelAttributeFields.some((field) => matchesFieldKey(field.key, NAME_FIELD_KEYS)),
-    [modelAttributeFields]
+  /** Formulario dinámico: slots de ficha en orden de plantilla (nativos incluidos). */
+  const modelSlots = useMemo(
+    () =>
+      appliedTemplate
+        ? buildTemplateFormSlots(appliedTemplateLevels, 'model', {
+            ensureSku: !usesMatrix,
+            ensureName: !usesMatrix,
+          })
+        : [],
+    [appliedTemplate, appliedTemplateLevels, usesMatrix, systemBaseEpoch]
   )
 
-  // Matriz: sin nombre editable (solo UUID del ítem); el nombre BD se autogenera.
-  const showManualName = !usesMatrix && (isStandardProduct || !hasTemplateNameField)
+  const modelSlotGroups = useMemo(
+    () => groupTemplateFormSlotsByLevel(modelSlots),
+    [modelSlots]
+  )
+
+  const variantSlots = useMemo(
+    () =>
+      appliedTemplate ? buildTemplateFormSlots(appliedTemplateLevels, 'variant') : [],
+    [appliedTemplate, appliedTemplateLevels, systemBaseEpoch]
+  )
+
+  const variantNativeIds = useMemo(
+    () => nativeFieldIdsFromSlots(variantSlots),
+    [variantSlots]
+  )
+
+  const variantAttributeFields = useMemo(
+    () =>
+      variantSlots
+        .filter((s): s is Extract<typeof s, { kind: 'attribute' }> => s.kind === 'attribute')
+        .map((s) => s.field),
+    [variantSlots]
+  )
+
+  const modelNativeIds = useMemo(() => nativeFieldIdsFromSlots(modelSlots), [modelSlots])
 
   const findTemplateAttributeValue = useCallback(
     (candidates: readonly string[]): string => {
@@ -363,20 +354,8 @@ export function CreateCatalogItemPage() {
     : ''
   const derivedTemplateSku = appliedTemplate ? findTemplateAttributeValue(CODE_FIELD_KEYS) : ''
 
-  const nativeVisibility = useMemo(
-    () =>
-      resolveNativeFieldVisibility(appliedTemplateLevels, {
-        isStandardProduct,
-        alwaysShowSku: true,
-      }),
-    [appliedTemplateLevels, isStandardProduct, systemBaseEpoch]
-  )
-
-  const showManualDescription = nativeVisibility.showDescription
-  const showBarcodeField = !usesMatrix && nativeVisibility.showBarcode
-  const showWeightField =
-    !usesMatrix && kind === CatalogItemKind.Physical && nativeVisibility.showWeight
-  const showSkuField = !usesMatrix && nativeVisibility.showSku
+  // Estándar: nombre manual. Plantilla: nombre vía slot ensureName / sys-base-name.
+  const showManualName = isStandardProduct
 
   const firstVariantName = useMemo(
     () =>
@@ -514,10 +493,8 @@ export function CreateCatalogItemPage() {
           throw new Error('Elige una plantilla o selecciona «Producto estándar (sin plantilla)».')
         }
         const nameSeed = usesMatrix
-          ? firstVariantName || derivedTemplateName || 'Matriz'
-          : showManualName
-            ? name.trim()
-            : derivedTemplateName
+          ? firstVariantName || derivedTemplateName || name.trim() || 'Matriz'
+          : name.trim() || derivedTemplateName
         let finalSku = manualSku.trim() || derivedTemplateSku
         let autoGeneratedSku = false
         if (!usesMatrix && !finalSku) {
@@ -526,21 +503,26 @@ export function CreateCatalogItemPage() {
         }
 
         const finalName = nameSeed || finalSku || 'Producto'
-        const finalDescription = usesMatrix
-          ? description.trim() ||
-          readVariantAttribute(matrixData.variants[0]?.customAttributesJson, 'descripcion') ||
+        const finalDescription =
+          description.trim() ||
+          (usesMatrix
+            ? readVariantAttribute(matrixData.variants[0]?.customAttributesJson, 'descripcion')
+            : '') ||
           derivedTemplateDescription
-          : showManualDescription
-            ? description.trim()
-            : derivedTemplateDescription
 
         const kindNum = isStandardProduct ? kind : CatalogItemKind.Physical
 
-        const rawCostPrice = isStandardProduct ? parsePriceInput(costPrice) : null
+        const allowModelCost = isStandardProduct || modelNativeIds.has('sys-base-cost')
+        const allowModelPrice = isStandardProduct || modelNativeIds.has('sys-base-price')
+        const rawCostPrice = allowModelCost ? parsePriceInput(costPrice) : null
         const parsedCostPrice = rawCostPrice != null && rawCostPrice >= 0 ? rawCostPrice : null
-        const rawBasePrice = isStandardProduct ? parsePriceInput(basePrice) : null
+        const rawBasePrice = allowModelPrice ? parsePriceInput(basePrice) : null
         const parsedBasePrice = rawBasePrice != null && rawBasePrice >= 0 ? rawBasePrice : null
-        const rawWeightKg = kindNum === CatalogItemKind.Physical ? parsePriceInput(weightKg) : null
+        const allowModelWeight =
+          !usesMatrix &&
+          kindNum === CatalogItemKind.Physical &&
+          (isStandardProduct || modelNativeIds.has('sys-base-weight'))
+        const rawWeightKg = allowModelWeight ? parsePriceInput(weightKg) : null
         const parsedWeightKg = rawWeightKg != null && rawWeightKg >= 0 ? rawWeightKg : null
 
         const attrsToSerialize = (
@@ -767,8 +749,7 @@ export function CreateCatalogItemPage() {
       existingSkus,
       minOrderQuantity,
       name,
-      showManualDescription,
-      showManualName,
+      modelNativeIds,
       matrixData,
       maxVariants,
       navigate,
@@ -863,37 +844,28 @@ export function CreateCatalogItemPage() {
             </div>
           ) : null}
 
-          {!usesMatrix && (appliedTemplate || isStandardProduct) ? (
+          {isStandardProduct ? (
             <SectionCard
-              title={
-                isStandardProduct ? 'Datos del producto estándar' : 'Datos del producto'
-              }
-              subtitle={
-                isStandardProduct
-                  ? 'Ficha comercial completa con los atributos base del sistema.'
-                  : undefined
-              }
+              title="Datos del producto estándar"
+              subtitle="Ficha comercial completa con los atributos base del sistema."
             >
               <div className="ecu-companies-form__grid ecu-companies-form__grid--dynamic">
-                {/* Identidad */}
-                {isStandardProduct && (
-                  <div className="ecu-companies-form__field">
-                    <Select
-                      id="ci-kind"
-                      label="Tipo de ítem"
-                      labelPosition="outlined"
-                      variant="outline"
-                      options={[
-                        { value: String(CatalogItemKind.Physical), label: 'Físico' },
-                        { value: String(CatalogItemKind.Service), label: 'Servicio' },
-                      ]}
-                      value={String(kind)}
-                      onChange={(val) => setKind(Number(val) as CatalogItemKind)}
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                )}
+                <div className="ecu-companies-form__field">
+                  <Select
+                    id="ci-kind"
+                    label="Tipo de ítem"
+                    labelPosition="outlined"
+                    variant="outline"
+                    options={[
+                      { value: String(CatalogItemKind.Physical), label: 'Físico' },
+                      { value: String(CatalogItemKind.Service), label: 'Servicio' },
+                    ]}
+                    value={String(kind)}
+                    onChange={(val) => setKind(Number(val) as CatalogItemKind)}
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
                 {showManualName ? (
                   <div className="ecu-companies-form__field">
@@ -912,113 +884,104 @@ export function CreateCatalogItemPage() {
                   </div>
                 ) : null}
 
-                {isStandardProduct ? (
-                  <div className="ecu-companies-form__field">
-                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <Select
-                          id="ci-category"
-                          label="Categoría"
-                          labelPosition="outlined"
-                          variant="outline"
-                          placeholder="Seleccione..."
-                          options={categorySelectOptions}
-                          value={categoryId}
-                          onChange={setCategoryId}
-                          disabled={busy}
-                          fullWidth
-                        />
-                      </div>
-                      {canManageCategories && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          title="Nueva categoría"
-                          aria-label="Nueva categoría"
-                          onClick={() => {
-                            setQuickCatName('')
-                            setQuickCatParentId('')
-                            setQuickCatOpen(true)
-                          }}
-                          disabled={busy}
-                          style={{
-                            width: 36,
-                            height: 36,
-                            minWidth: 36,
-                            padding: 0,
-                            borderRadius: '999px',
-                            flexShrink: 0,
-                            marginTop: '0.35rem',
-                          }}
-                        >
-                          <Plus size={16} strokeWidth={2} aria-hidden />
-                        </Button>
-                      )}
+                <div className="ecu-companies-form__field">
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Select
+                        id="ci-category"
+                        label="Categoría"
+                        labelPosition="outlined"
+                        variant="outline"
+                        placeholder="Seleccione..."
+                        options={categorySelectOptions}
+                        value={categoryId}
+                        onChange={setCategoryId}
+                        disabled={busy}
+                        fullWidth
+                      />
                     </div>
+                    {canManageCategories && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        title="Nueva categoría"
+                        aria-label="Nueva categoría"
+                        onClick={() => {
+                          setQuickCatName('')
+                          setQuickCatParentId('')
+                          setQuickCatOpen(true)
+                        }}
+                        disabled={busy}
+                        style={{
+                          width: 36,
+                          height: 36,
+                          minWidth: 36,
+                          padding: 0,
+                          borderRadius: '999px',
+                          flexShrink: 0,
+                          marginTop: '0.35rem',
+                        }}
+                      >
+                        <Plus size={16} strokeWidth={2} aria-hidden />
+                      </Button>
+                    )}
                   </div>
-                ) : null}
+                </div>
 
-                {isStandardProduct ? (
-                  <div className="ecu-companies-form__field">
-                    <TextBox
-                      id="ci-brand"
-                      label="Marca / Fabricante"
-                      labelPosition="outlined"
-                      variant="outline"
-                      value={brand}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) => setBrand(e.target.value)}
-                      placeholder="Escriba aquí..."
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                ) : null}
+                <div className="ecu-companies-form__field">
+                  <TextBox
+                    id="ci-brand"
+                    label="Marca / Fabricante"
+                    labelPosition="outlined"
+                    variant="outline"
+                    value={brand}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setBrand(e.target.value)}
+                    placeholder="Escriba aquí..."
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
-                {/* Códigos / nativos según plantilla */}
-                {showSkuField ? (
-                  <div className="ecu-companies-form__field">
-                    <TextBox
-                      id="ci-sku"
-                      label="SKU"
-                      labelPosition="outlined"
-                      variant="outline"
-                      value={manualSku}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                        setManualSku(e.target.value.toUpperCase())
-                      }
-                      placeholder="Escriba aquí..."
-                      error={manualSku.trim() ? existingSkus.has(manualSku.trim().toUpperCase()) : false}
-                      errorMessage={
-                        manualSku.trim() && existingSkus.has(manualSku.trim().toUpperCase())
-                          ? 'Este SKU ya existe en el catálogo'
-                          : undefined
-                      }
-                      required={kind === CatalogItemKind.Physical}
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                ) : null}
+                <div className="ecu-companies-form__field">
+                  <TextBox
+                    id="ci-sku"
+                    label="SKU"
+                    labelPosition="outlined"
+                    variant="outline"
+                    value={manualSku}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setManualSku(e.target.value.toUpperCase())
+                    }
+                    placeholder="Escriba aquí..."
+                    error={manualSku.trim() ? existingSkus.has(manualSku.trim().toUpperCase()) : false}
+                    errorMessage={
+                      manualSku.trim() && existingSkus.has(manualSku.trim().toUpperCase())
+                        ? 'Este SKU ya existe en el catálogo'
+                        : undefined
+                    }
+                    required={kind === CatalogItemKind.Physical}
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
-                {showBarcodeField ? (
-                  <div className="ecu-companies-form__field">
-                    <TextBox
-                      id="ci-barcode"
-                      label="Código de barras (EAN/UPC)"
-                      labelPosition="outlined"
-                      variant="outline"
-                      value={barcode}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                        setBarcode(e.target.value.toUpperCase())
-                      }
-                      placeholder="Escriba aquí..."
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                ) : null}
+                <div className="ecu-companies-form__field">
+                  <TextBox
+                    id="ci-barcode"
+                    label="Código de barras (EAN/UPC)"
+                    labelPosition="outlined"
+                    variant="outline"
+                    value={barcode}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setBarcode(e.target.value.toUpperCase())
+                    }
+                    placeholder="Escriba aquí..."
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
-                {showWeightField ? (
+                {kind === CatalogItemKind.Physical ? (
                   <div className="ecu-companies-form__field">
                     <NumberBox
                       id="ci-weight"
@@ -1036,144 +999,145 @@ export function CreateCatalogItemPage() {
                   </div>
                 ) : null}
 
-                {isStandardProduct && (
-                  <div className="ecu-companies-form__field">
-                    <Select
-                      id="ci-unit"
-                      label="Unidad de medida"
-                      labelPosition="outlined"
-                      variant="outline"
-                      options={unitOfMeasureOptions}
-                      value={unitOfMeasure}
-                      onChange={(val) => setUnitOfMeasure(val)}
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                )}
+                <div className="ecu-companies-form__field">
+                  <Select
+                    id="ci-unit"
+                    label="Unidad de medida"
+                    labelPosition="outlined"
+                    variant="outline"
+                    options={unitOfMeasureOptions}
+                    value={unitOfMeasure}
+                    onChange={(val) => setUnitOfMeasure(val)}
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
-                {/* Comercial / precios */}
-                {isStandardProduct && (
-                  <div className="ecu-companies-form__field">
-                    <NumberBox
-                      id="ci-min-order-qty"
-                      label="Compra mínima (cantidad)"
-                      labelPosition="outlined"
-                      variant="outline"
-                      min={1}
-                      step={1}
-                      showSpinButtons
-                      value={minOrderQuantity}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                        setMinOrderQuantity(
-                          Math.max(1, Math.floor(Number(e.target.value) || 1))
-                        )
-                      }
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                )}
+                <div className="ecu-companies-form__field">
+                  <NumberBox
+                    id="ci-min-order-qty"
+                    label="Compra mínima (cantidad)"
+                    labelPosition="outlined"
+                    variant="outline"
+                    min={1}
+                    step={1}
+                    showSpinButtons
+                    value={minOrderQuantity}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                      setMinOrderQuantity(
+                        Math.max(1, Math.floor(Number(e.target.value) || 1))
+                      )
+                    }
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
-                {isStandardProduct && (
-                  <div className="ecu-companies-form__field">
-                    <NumberBox
-                      id="ci-cost-price"
-                      label="Precio costo"
-                      labelPosition="outlined"
-                      variant="outline"
-                      min={0}
-                      step={0.01}
-                      placeholder="0.00"
-                      value={costPrice !== '' ? Number(costPrice) : undefined}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) => setCostPrice(e.target.value)}
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                )}
+                <div className="ecu-companies-form__field">
+                  <NumberBox
+                    id="ci-cost-price"
+                    label="Precio costo"
+                    labelPosition="outlined"
+                    variant="outline"
+                    min={0}
+                    step={0.01}
+                    placeholder="0.00"
+                    value={costPrice !== '' ? Number(costPrice) : undefined}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setCostPrice(e.target.value)}
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
-                {isStandardProduct && (
-                  <div className="ecu-companies-form__field">
-                    <NumberBox
-                      id="ci-base-price"
-                      label="PVP"
-                      labelPosition="outlined"
-                      variant="outline"
-                      min={0}
-                      step={0.01}
-                      placeholder="0.00"
-                      value={basePrice !== '' ? Number(basePrice) : undefined}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) => setBasePrice(e.target.value)}
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                )}
+                <div className="ecu-companies-form__field">
+                  <NumberBox
+                    id="ci-base-price"
+                    label="PVP"
+                    labelPosition="outlined"
+                    variant="outline"
+                    min={0}
+                    step={0.01}
+                    placeholder="0.00"
+                    value={basePrice !== '' ? Number(basePrice) : undefined}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setBasePrice(e.target.value)}
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
 
-                {isStandardProduct && (
-                  <div className="ecu-companies-form__field ecu-companies-form__field--span-2">
-                    <CatalogPricingMarginBar costPrice={costPrice} basePrice={basePrice} />
-                  </div>
-                )}
+                <div className="ecu-companies-form__field ecu-companies-form__field--span-2">
+                  <CatalogPricingMarginBar costPrice={costPrice} basePrice={basePrice} />
+                </div>
 
-                {showManualDescription ? (
-                  <div className="ecu-companies-form__field ecu-companies-form__field--wide">
-                    <TextArea
-                      id="ci-description"
-                      label="Descripción"
-                      labelPosition="outlined"
-                      variant="outline"
-                      value={description}
-                      onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
-                      placeholder="Escriba aquí..."
-                      disabled={busy}
-                      fullWidth
-                    />
-                  </div>
-                ) : null}
-                {/* Colores: fila propia al final */}
-                {isStandardProduct ? (
-                  <div className="ecu-companies-form__field">
-                    <NamedColorSelect
-                      label="Color"
-                      value=""
-                      multiValues={productColors}
-                      onMultiChange={setProductColors}
-                      palette={systemColorPalette}
-                      tenantId={tenantId}
-                      onPaletteUpdated={async () => {
-                        if (!tenantId) return
-                        const fresh = await listVariantDimensionTemplates(tenantId)
-                        setDimensionTemplates(fresh)
-                        setSystemBaseEpoch((n) => n + 1)
-                      }}
-                      disabled={busy}
-                      allowEmpty
-                      emptyLabel="Ninguno"
-                    />
-                  </div>
-                ) : null}
+                <div className="ecu-companies-form__field ecu-companies-form__field--wide">
+                  <TextArea
+                    id="ci-description"
+                    label="Descripción"
+                    labelPosition="outlined"
+                    variant="outline"
+                    value={description}
+                    onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
+                    placeholder="Escriba aquí..."
+                    disabled={busy}
+                    fullWidth
+                  />
+                </div>
+
+                <div className="ecu-companies-form__field">
+                  <NamedColorSelect
+                    label="Color"
+                    value=""
+                    multiValues={productColors}
+                    onMultiChange={setProductColors}
+                    palette={systemColorPalette}
+                    tenantId={tenantId}
+                    onPaletteUpdated={async () => {
+                      if (!tenantId) return
+                      const fresh = await listVariantDimensionTemplates(tenantId)
+                      setDimensionTemplates(fresh)
+                      setSystemBaseEpoch((n) => n + 1)
+                    }}
+                    disabled={busy}
+                    allowEmpty
+                    emptyLabel="Ninguno"
+                  />
+                </div>
               </div>
             </SectionCard>
           ) : null}
 
           {appliedTemplate &&
-            modelFieldGroups.map((group) => (
-              <SectionCard
-                key={group.key}
-                title={group.title}
-              >
-                <ArchetypeModelFields
-                  fields={group.fields}
-                  values={customAttributes}
+            modelSlotGroups.map((group) => (
+              <SectionCard key={group.levelKey} title={group.levelName}>
+                <TemplateFormSlotsFields
+                  slots={group.slots}
+                  nativeValues={{
+                    name,
+                    sku: manualSku,
+                    barcode,
+                    weightKg,
+                    description,
+                    costPrice,
+                    basePrice,
+                  }}
+                  nativeHandlers={{
+                    onNameChange: setName,
+                    onSkuChange: setManualSku,
+                    onBarcodeChange: setBarcode,
+                    onWeightKgChange: setWeightKg,
+                    onDescriptionChange: setDescription,
+                    onCostPriceChange: setCostPrice,
+                    onBasePriceChange: setBasePrice,
+                  }}
+                  attributeValues={customAttributes}
+                  onAttributeChange={setAttributeValue}
                   dimensionValuesMap={dimensionValuesMap}
-                  onChangeValue={setAttributeValue}
+                  existingSkus={existingSkus}
+                  skuRequired={kind === CatalogItemKind.Physical}
+                  disabled={busy}
+                  tenantId={tenantId}
                   onUploadMedia={handleUploadMedia}
                   onMediaError={handleMediaError}
-                  disabled={busy}
-                  bare
-                  tenantId={tenantId}
                   onColorPaletteUpdated={async () => {
                     if (!tenantId) return
                     const fresh = await listVariantDimensionTemplates(tenantId)
@@ -1230,8 +1194,10 @@ export function CreateCatalogItemPage() {
                 photoScope={matrixPhotoScope}
                 variantAttributeFields={variantAttributeFields}
                 dimensionValuesMap={dimensionValuesMap}
-                showBarcode={nativeVisibility.showBarcode}
-                showWeight={nativeVisibility.showWeight}
+                showBarcode={variantNativeIds.has('sys-base-barcode')}
+                showWeight={variantNativeIds.has('sys-base-weight')}
+                showCost={variantNativeIds.has('sys-base-cost')}
+                showPrice={variantNativeIds.has('sys-base-price')}
                 onUploadMedia={handleUploadMedia}
                 onMediaError={handleMediaError}
                 onColorPaletteUpdated={async () => {

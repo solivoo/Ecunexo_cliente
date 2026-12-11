@@ -143,6 +143,8 @@ export type VariantMatrixBuilderProps = {
   /** Columnas nativas opcionales (según plantilla). Default: visibles. */
   showBarcode?: boolean
   showWeight?: boolean
+  showCost?: boolean
+  showPrice?: boolean
 }
 
 
@@ -246,6 +248,8 @@ export function VariantMatrixBuilder({
   embedded = false,
   showBarcode = true,
   showWeight = true,
+  showCost = false,
+  showPrice = false,
 }: VariantMatrixBuilderProps) {
   const toast = useToast()
 
@@ -1714,6 +1718,44 @@ export function VariantMatrixBuilder({
                             value={row.weightKg ? Number(row.weightKg) : undefined}
                             onChange={(e: ChangeEvent<HTMLInputElement>) =>
                               updateRow(row.id, 'weightKg', e.target.value)
+                            }
+                            placeholder="0.00"
+                            disabled={disabled}
+                            fullWidth
+                          />
+                        </div>
+                      ) : null}
+
+                      {showCost ? (
+                        <div className="ecu-variant-sub-item-field">
+                          <label className="ecu-variant-sub-item-label">Costo ($)</label>
+                          <NumberBox
+                            size="sm"
+                            variant="outline"
+                            min={0}
+                            step={0.01}
+                            value={row.costPrice ? Number(row.costPrice) : undefined}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                              updateRow(row.id, 'costPrice', e.target.value)
+                            }
+                            placeholder="0.00"
+                            disabled={disabled}
+                            fullWidth
+                          />
+                        </div>
+                      ) : null}
+
+                      {showPrice ? (
+                        <div className="ecu-variant-sub-item-field">
+                          <label className="ecu-variant-sub-item-label">PVP ($)</label>
+                          <NumberBox
+                            size="sm"
+                            variant="outline"
+                            min={0}
+                            step={0.01}
+                            value={row.basePrice ? Number(row.basePrice) : undefined}
+                            onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                              updateRow(row.id, 'basePrice', e.target.value)
                             }
                             placeholder="0.00"
                             disabled={disabled}
