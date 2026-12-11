@@ -12,7 +12,6 @@ import {
 } from '@/lib/catalogArchetype'
 import {
   findSystemBaseAttribute,
-  isExcludedFromTemplateHierarchy,
   normalizeAttrToken,
 } from '@/lib/catalogBaseAttributes'
 
@@ -126,15 +125,6 @@ export function HierarchyTemplateTreeBuilder({
     const name = rawName.trim()
     if (!name) return
 
-    if (isExcludedFromTemplateHierarchy(name)) {
-      toast.show({
-        title: 'Campo del producto',
-        message: `«${name}» ya es un campo nativo del ítem; úsalo al crear/editar el producto, no en la plantilla.`,
-        variant: 'warning',
-      })
-      return
-    }
-
     const key = name.toLowerCase()
     if (usedNames(levels).has(key)) return
 
@@ -155,7 +145,6 @@ export function HierarchyTemplateTreeBuilder({
   }
 
   const removeFromList = (index: number, list: 'attributes' | 'axes', name: string) => {
-    if (isExcludedFromTemplateHierarchy(name)) return
     const level = levels[index]
     const key = name.trim().toLowerCase()
     const current = list === 'axes' ? (level.axes ?? []) : level.attributes
@@ -163,7 +152,6 @@ export function HierarchyTemplateTreeBuilder({
   }
 
   const moveAcross = (index: number, from: 'attributes' | 'axes', name: string) => {
-    if (isExcludedFromTemplateHierarchy(name)) return
     const to = from === 'attributes' ? 'axes' : 'attributes'
     const level = levels[index]
     const key = name.trim().toLowerCase()
@@ -182,7 +170,6 @@ export function HierarchyTemplateTreeBuilder({
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
     for (const attr of sorted) {
-      if (isExcludedFromTemplateHierarchy(attr.name)) continue
       const norm = normalizeAttrToken(attr.name)
       if (!norm || taken.has(attr.name.trim().toLowerCase()) || taken.has(norm) || seen.has(norm)) {
         continue
@@ -286,7 +273,6 @@ export function HierarchyTemplateTreeBuilder({
             items={lvl.attributes}
             disabled={disabled}
             options={dictionaryOptions()}
-            isLocked={isExcludedFromTemplateHierarchy}
             onPick={(name) => addToList(index, 'attributes', name)}
             onCreateAttribute={
               onRequestCreateAttribute
@@ -304,7 +290,6 @@ export function HierarchyTemplateTreeBuilder({
             items={lvl.axes ?? []}
             disabled={disabled}
             options={dictionaryOptions()}
-            isLocked={isExcludedFromTemplateHierarchy}
             onPick={(name) => addToList(index, 'axes', name)}
             onCreateAttribute={
               onRequestCreateAttribute

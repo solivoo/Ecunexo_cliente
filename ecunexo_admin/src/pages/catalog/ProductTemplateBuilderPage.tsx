@@ -26,7 +26,6 @@ import {
   ensureSystemBaseAttributesLoaded,
   findConflictingSystemBaseItemAttribute,
   getTemplateDictionaryAttributes,
-  isExcludedFromTemplateHierarchy,
 } from '@/lib/catalogBaseAttributes'
 import {
   ATTRIBUTE_KINDS,
@@ -200,14 +199,7 @@ export function ProductTemplateBuilderPage() {
         try {
           const parsed = JSON.parse(tpl.hierarchyTreeJson)
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const normalized = normalizeTemplateLevels(parsed, buildDimensionValuesMap(attrs)).map(
-              (lvl) => ({
-                ...lvl,
-                attributes: (lvl.attributes ?? []).filter(
-                  (attr) => !isExcludedFromTemplateHierarchy(attr)
-                ),
-              })
-            )
+            const normalized = normalizeTemplateLevels(parsed, buildDimensionValuesMap(attrs))
             setLevels(normalized)
           }
         } catch {
@@ -282,11 +274,7 @@ export function ProductTemplateBuilderPage() {
 
     setSaving(true)
     try {
-      const cleanedLevels = levels.map((level) => ({
-        ...level,
-        attributes: level.attributes.filter((current) => !isExcludedFromTemplateHierarchy(current)),
-      }))
-      const hierarchyTreeJson = JSON.stringify(cleanedLevels)
+      const hierarchyTreeJson = JSON.stringify(levels)
       const payload = {
         name: trimmedName,
         description: description.trim() || null,
