@@ -15,11 +15,13 @@ import { useCatalogLimits } from '@/hooks/useCatalogLimits'
 import {
   buildDimensionValuesMap,
   buildHierarchyPathJson,
+  buildTemplateFormSlots,
   getModelAttributeFields,
   getVariantAttributeFields,
+  groupTemplateFormSlotsByLevel,
   isNativeItemAttributeKey,
+  nativeFieldIdsFromSlots,
   readPhotoChoice,
-  resolveNativeFieldVisibility,
   buildVariantAdminSummary,
   isHexColorToken,
 } from '@/lib/catalogArchetype'
@@ -41,7 +43,7 @@ import {
 import { ListOptionSelect } from '@/pages/catalog/ListOptionSelect'
 import { NamedColorSelect } from '@/pages/catalog/NamedColorSelect'
 import { VariantAdminSummaryBlock } from '@/pages/catalog/VariantAdminSummaryBlock'
-import { ArchetypeModelFields } from '@/pages/catalog/ArchetypeModelFields'
+import { TemplateFormSlotsFields } from '@/pages/catalog/TemplateFormSlotsFields'
 import {
   ItemCustomAttributesEditor,
   deserializeCustomAttributes,
@@ -246,38 +248,62 @@ export function EditCatalogItemPage() {
     [familyLevels, dimensionValuesMap]
   )
 
-  const nativeVisibility = useMemo(
+  /** Slots de ficha (matriz padre o ítem simple con plantilla). */
+  const modelSlots = useMemo(
     () =>
-      resolveNativeFieldVisibility(familyLevels, {
-        isStandardProduct: !familyTemplate,
-        alwaysShowSku: true,
-      }),
-    [familyLevels, familyTemplate, systemBaseEpoch]
+      familyTemplate && !isVariantChild
+        ? buildTemplateFormSlots(familyLevels, 'model', {
+            ensureSku: !isMatrixParent,
+            ensureName: true,
+          })
+        : [],
+    [familyTemplate, familyLevels, isVariantChild, isMatrixParent, systemBaseEpoch]
   )
 
-  const templateCapturesName = nativeVisibility.showName
+  const modelSlotGroups = useMemo(
+    () => groupTemplateFormSlotsByLevel(modelSlots),
+    [modelSlots]
+  )
 
-  // Nombre siempre editable; descripción/barcode/peso solo si la plantilla los declara.
-  const showDescriptionField = nativeVisibility.showDescription
-  const showNameField = true
-  const showSkuField = !isMatrixParent && nativeVisibility.showSku
-  const showBarcodeField = !isMatrixParent && nativeVisibility.showBarcode
+  /** Slots por variante (terminal con ejes). */
+  const variantSlots = useMemo(
+    () =>
+      familyTemplate && isVariantChild
+        ? buildTemplateFormSlots(familyLevels, 'variant')
+        : [],
+    [familyTemplate, familyLevels, isVariantChild, systemBaseEpoch]
+  )
+
+  const variantSlotGroups = useMemo(
+    () => groupTemplateFormSlotsByLevel(variantSlots),
+    [variantSlots]
+  )
+
+  const modelNativeIds = useMemo(() => nativeFieldIdsFromSlots(modelSlots), [modelSlots])
+  const variantNativeIds = useMemo(() => nativeFieldIdsFromSlots(variantSlots), [variantSlots])
+  const activeNativeIds = isVariantChild ? variantNativeIds : modelNativeIds
+
+  const templateCapturesName = modelNativeIds.has('sys-base-name')
+
+  // Sin plantilla: formulario comercial completo. Con plantilla: identidad mínima + slots.
+  const showStandardCommercialForm = !familyTemplate
+  const showDescriptionField = showStandardCommercialForm
+  const showNameField = showStandardCommercialForm || isVariantChild
+  const showSkuField = showStandardCommercialForm
+    ? !isMatrixParent
+    : isVariantChild
+  const showBarcodeField = showStandardCommercialForm && !isMatrixParent
   const showWeightField =
+    showStandardCommercialForm &&
     !isMatrixParent &&
-    Number(kind) === CatalogItemKind.Physical &&
-    nativeVisibility.showWeight
+    Number(kind) === CatalogItemKind.Physical
 
   const variantFieldsForArchetype = useMemo(
     () =>
-      isVariantChild
-        ? variantAttributeFields.filter((field) => {
-            const n = field.key.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-            if (showNameField && (n === 'nombre' || n === 'name')) return false
-            if (showDescriptionField && (n === 'descripcion' || n === 'description')) return false
-            return true
-          })
-        : variantAttributeFields,
-    [isVariantChild, showDescriptionField, showNameField, variantAttributeFields]
+      variantSlots
+        .filter((s): s is Extract<typeof s, { kind: 'attribute' }> => s.kind === 'attribute')
+        .map((s) => s.field),
+    [variantSlots]
   )
 
   const inheritedModelSummary = useMemo(() => {
@@ -768,11 +794,21 @@ export function EditCatalogItemPage() {
             item.hierarchyPathJson ??
             null
 
-        const rawCostPrice = parsePriceInput(costPrice)
+        const allowCost =
+          !isMatrixParent &&
+          (isStandardSingleItem || activeNativeIds.has('sys-base-cost'))
+        const allowPrice =
+          !isMatrixParent &&
+          (isStandardSingleItem || activeNativeIds.has('sys-base-price'))
+        const allowWeight =
+          !isMatrixParent &&
+          Number(kindNum) === CatalogItemKind.Physical &&
+          (isStandardSingleItem || activeNativeIds.has('sys-base-weight'))
+        const rawCostPrice = allowCost ? parsePriceInput(costPrice) : null
         const parsedCostPrice = rawCostPrice != null && rawCostPrice >= 0 ? rawCostPrice : null
-        const rawBasePrice = parsePriceInput(basePrice)
+        const rawBasePrice = allowPrice ? parsePriceInput(basePrice) : null
         const parsedBasePrice = rawBasePrice != null && rawBasePrice >= 0 ? rawBasePrice : null
-        const rawWeightKg = Number(kindNum) === CatalogItemKind.Physical ? parsePriceInput(weightKg) : null
+        const rawWeightKg = allowWeight ? parsePriceInput(weightKg) : null
         const parsedWeightKg = rawWeightKg != null && rawWeightKg >= 0 ? rawWeightKg : null
 
         await updateCatalogItem(tenantId, itemId, {
@@ -785,15 +821,15 @@ export function EditCatalogItemPage() {
           barcode: isMatrixParent ? null : barcode.trim() || null,
           costPrice: isMatrixParent
             ? null
-            : isStandardSingleItem
+            : allowCost
               ? parsedCostPrice
               : item.costPrice ?? null,
           basePrice: isMatrixParent
             ? null
-            : isStandardSingleItem
+            : allowPrice
               ? parsedBasePrice
               : item.basePrice ?? null,
-          weightKg: isMatrixParent ? null : parsedWeightKg,
+          weightKg: isMatrixParent ? null : allowWeight ? parsedWeightKg : item.weightKg ?? null,
           customAttributesJson: serializeCustomAttributes(
             attrsWithBase.filter((row) => !isNativeItemAttributeKey(row.key)),
             tags
@@ -822,6 +858,7 @@ export function EditCatalogItemPage() {
       }
     },
     [
+      activeNativeIds,
       barcode,
       brand,
       productColors,
@@ -1127,6 +1164,7 @@ export function EditCatalogItemPage() {
                 </SectionCard>
               ) : null}
 
+              {showStandardCommercialForm || isVariantChild || isMatrixParent ? (
               <SectionCard
                 title={isMatrixParent ? 'Datos generales' : 'Información del producto'}
                 subtitle={
@@ -1138,7 +1176,7 @@ export function EditCatalogItemPage() {
                 }
               >
                 <div className="ecu-companies-form__grid ecu-companies-form__grid--dynamic">
-                  {!isMatrixParent && !isVariantChild && !familyTemplate && (
+                  {!isMatrixParent && !isVariantChild && showStandardCommercialForm && (
                     <div className="ecu-companies-form__field">
                       <Select
                         id="ei-kind"
@@ -1250,7 +1288,7 @@ export function EditCatalogItemPage() {
                     </div>
                   ) : null}
 
-                  {!isMatrixParent && !isVariantChild && !familyTemplate ? (
+                  {showStandardCommercialForm && !isMatrixParent && !isVariantChild ? (
                     <>
                       <div className="ecu-companies-form__field">
                         <NumberBox
@@ -1294,7 +1332,7 @@ export function EditCatalogItemPage() {
                     </>
                   ) : null}
 
-                  {!isMatrixParent && !familyTemplate ? (
+                  {showStandardCommercialForm && !isMatrixParent ? (
                     <div className="ecu-companies-form__field">
                       <NumberBox
                         id="ei-min-order-qty"
@@ -1362,7 +1400,7 @@ export function EditCatalogItemPage() {
                     </div>
                   ) : null}
 
-                  {!isMatrixParent && !isVariantChild && !familyTemplate ? (
+                  {showStandardCommercialForm && !isMatrixParent && !isVariantChild ? (
                     <>
                       <div className="ecu-companies-form__field">
                         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -1468,13 +1506,13 @@ export function EditCatalogItemPage() {
                     </div>
                   ) : null}
 
-                  {!isMatrixParent && !isVariantChild && !familyTemplate ? (
+                  {showStandardCommercialForm && !isMatrixParent && !isVariantChild ? (
                     <div className="ecu-companies-form__field">
                       <NamedColorSelect
                         label="Color"
                         value=""
-                    multiValues={productColors}
-                    onMultiChange={setProductColors}
+                        multiValues={productColors}
+                        onMultiChange={setProductColors}
                         palette={systemColorPalette}
                         tenantId={tenantId}
                         onPaletteUpdated={async () => {
@@ -1497,6 +1535,7 @@ export function EditCatalogItemPage() {
                   </span>
                 ) : null}
               </SectionCard>
+              ) : null}
 
               {isVariantChild && variantAxisEntries.length > 0 && (
                 <SectionCard
@@ -1587,78 +1626,122 @@ export function EditCatalogItemPage() {
                 </SectionCard>
               )}
 
-              {isVariantChild && variantFieldsForArchetype.length > 0 ? (
-                <SectionCard
-                  title="Datos de la plantilla"
-                  subtitle={
-                    familyTemplate
-                      ? `Plantilla «${familyTemplate.name}»: mismos atributos que al crear la matriz.`
-                      : undefined
-                  }
-                >
-                  <ArchetypeModelFields
-                    fields={variantFieldsForArchetype}
-                    values={customAttributes}
-                    dimensionValuesMap={dimensionValuesMap}
-                    onChangeValue={setAttributeValue}
-                    onUploadMedia={handleUploadMedia}
-                    onMediaError={handleMediaError}
-                    disabled={busy}
-                    bare
-                    tenantId={tenantId}
-                    searchTags={tags}
-                    onChangeSearchTags={setTags}
-                    suggestedSearchTags={suggestedTags}
-                    onColorPaletteUpdated={async () => {
-                      if (!tenantId) return
-                      const fresh = await listVariantDimensionTemplates(tenantId)
-                      setDimensionTemplates(fresh)
-                      setSystemBaseEpoch((n) => n + 1)
-                    }}
-                  />
-                </SectionCard>
-              ) : null}
+              {isVariantChild &&
+                variantSlotGroups.map((group) => (
+                  <SectionCard
+                    key={group.levelKey}
+                    title={group.levelName || 'Datos de la plantilla'}
+                    subtitle={
+                      familyTemplate
+                        ? `Plantilla «${familyTemplate.name}»: mismos campos que al crear.`
+                        : undefined
+                    }
+                  >
+                    <TemplateFormSlotsFields
+                      slots={group.slots}
+                      nativeValues={{
+                        name,
+                        sku,
+                        barcode,
+                        weightKg,
+                        description,
+                        costPrice,
+                        basePrice,
+                      }}
+                      nativeHandlers={{
+                        onNameChange: setName,
+                        onSkuChange: setSku,
+                        onBarcodeChange: setBarcode,
+                        onWeightKgChange: setWeightKg,
+                        onDescriptionChange: setDescription,
+                        onCostPriceChange: setCostPrice,
+                        onBasePriceChange: setBasePrice,
+                      }}
+                      attributeValues={customAttributes}
+                      onAttributeChange={setAttributeValue}
+                      dimensionValuesMap={dimensionValuesMap}
+                      skuRequired={Number(kind) === CatalogItemKind.Physical}
+                      disabled={busy}
+                      tenantId={tenantId}
+                      onUploadMedia={handleUploadMedia}
+                      onMediaError={handleMediaError}
+                      searchTags={tags}
+                      onChangeSearchTags={setTags}
+                      suggestedSearchTags={suggestedTags}
+                      onColorPaletteUpdated={async () => {
+                        if (!tenantId) return
+                        const fresh = await listVariantDimensionTemplates(tenantId)
+                        setDimensionTemplates(fresh)
+                        setSystemBaseEpoch((n) => n + 1)
+                      }}
+                    />
+                  </SectionCard>
+                ))}
 
-              {!isVariantChild && modelAttributeFields.length > 0 ? (
-                <SectionCard
-                  title={isMatrixParent ? 'Información del Producto' : 'Datos de la plantilla'}
-                  subtitle={
-                    isMatrixParent
-                      ? `${familyTemplate?.name ?? 'Atributos compartidos'} · Al guardar se sincronizan con todas las variantes`
-                      : familyTemplate?.name
-                  }
-                  action={
-                    familyTemplate ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => navigate(`/catalogo/plantillas/${familyTemplate.id}`)}
-                      >
-                        Editar plantilla
-                      </Button>
-                    ) : undefined
-                  }
-                >
-                  <ArchetypeModelFields
-                    fields={modelAttributeFields}
-                    values={customAttributes}
-                    dimensionValuesMap={dimensionValuesMap}
-                    onChangeValue={setAttributeValue}
-                    onUploadMedia={handleUploadMedia}
-                    onMediaError={handleMediaError}
-                    disabled={busy}
-                    bare
-                    tenantId={tenantId}
-                    onColorPaletteUpdated={async () => {
-                      if (!tenantId) return
-                      const fresh = await listVariantDimensionTemplates(tenantId)
-                      setDimensionTemplates(fresh)
-                      setSystemBaseEpoch((n) => n + 1)
-                    }}
-                  />
-                </SectionCard>
-              ) : null}
+              {!isVariantChild &&
+                modelSlotGroups.map((group, groupIdx) => (
+                  <SectionCard
+                    key={group.levelKey}
+                    title={
+                      isMatrixParent && groupIdx === 0
+                        ? 'Información del Producto'
+                        : group.levelName || 'Datos de la plantilla'
+                    }
+                    subtitle={
+                      isMatrixParent && groupIdx === 0
+                        ? `${familyTemplate?.name ?? 'Atributos compartidos'} · Al guardar se sincronizan con todas las variantes`
+                        : familyTemplate?.name
+                    }
+                    action={
+                      familyTemplate && groupIdx === 0 ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => navigate(`/catalogo/plantillas/${familyTemplate.id}`)}
+                        >
+                          Editar plantilla
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    <TemplateFormSlotsFields
+                      slots={group.slots}
+                      nativeValues={{
+                        name,
+                        sku,
+                        barcode,
+                        weightKg,
+                        description,
+                        costPrice,
+                        basePrice,
+                      }}
+                      nativeHandlers={{
+                        onNameChange: setName,
+                        onSkuChange: setSku,
+                        onBarcodeChange: setBarcode,
+                        onWeightKgChange: setWeightKg,
+                        onDescriptionChange: setDescription,
+                        onCostPriceChange: setCostPrice,
+                        onBasePriceChange: setBasePrice,
+                      }}
+                      attributeValues={customAttributes}
+                      onAttributeChange={setAttributeValue}
+                      dimensionValuesMap={dimensionValuesMap}
+                      skuRequired={Number(kind) === CatalogItemKind.Physical}
+                      disabled={busy}
+                      tenantId={tenantId}
+                      onUploadMedia={handleUploadMedia}
+                      onMediaError={handleMediaError}
+                      onColorPaletteUpdated={async () => {
+                        if (!tenantId) return
+                        const fresh = await listVariantDimensionTemplates(tenantId)
+                        setDimensionTemplates(fresh)
+                        setSystemBaseEpoch((n) => n + 1)
+                      }}
+                    />
+                  </SectionCard>
+                ))}
 
               {!familyTemplate ? (
               <SectionCard title="Avanzado">

@@ -40,6 +40,9 @@ type TemplateFormSlotsFieldsProps = {
   onUploadMedia?: (file: File) => Promise<TenantMediaAssetDto>
   onMediaError?: (message: string) => void
   onColorPaletteUpdated?: () => void | Promise<void>
+  searchTags?: readonly string[]
+  onChangeSearchTags?: (tags: string[]) => void
+  suggestedSearchTags?: readonly string[]
 }
 
 type SlotRun =
@@ -229,6 +232,9 @@ export function TemplateFormSlotsFields({
   onUploadMedia,
   onMediaError,
   onColorPaletteUpdated,
+  searchTags,
+  onChangeSearchTags,
+  suggestedSearchTags = [],
 }: TemplateFormSlotsFieldsProps) {
   if (slots.length === 0) return null
 
@@ -263,6 +269,9 @@ export function TemplateFormSlotsFields({
             preserveOrder
             tenantId={tenantId}
             onColorPaletteUpdated={onColorPaletteUpdated}
+            searchTags={searchTags}
+            onChangeSearchTags={onChangeSearchTags}
+            suggestedSearchTags={suggestedSearchTags}
           />
         )
       })}
