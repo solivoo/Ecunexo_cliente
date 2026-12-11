@@ -599,7 +599,7 @@ export type TemplateFormSlot =
       field: ArchetypeAttributeField
     }
 
-export type TemplateFormSlotScope = 'model' | 'variant'
+export type TemplateFormSlotScope = 'model' | 'variant' | 'standalone'
 
 export type TemplateFormSlotGroup = {
   levelKey: string
@@ -618,6 +618,7 @@ function resolveNativeFieldId(attr: string): string | null {
  * Slots ordenados según la plantilla (nativos + atributos, sin reordenar por tipo).
  * - model: ficha del producto (sin nivel terminal si hay ejes físicos).
  * - variant: attrs/nativos del terminal cuando hay ejes (la matriz usa dimensiones aparte).
+ * - standalone: producto suelto con plantilla de matriz — todos los niveles (attrs + ejes como campos).
  */
 export function buildTemplateFormSlots(
   levels: readonly ProductTemplateLevel[],
@@ -638,11 +639,16 @@ export function buildTemplateFormSlots(
   const seenNative = new Set<string>()
   const seenAttr = new Set<string>()
 
-  const pushAttr = (attr: string, levelName: string, levelIndex: number) => {
+  const pushAttr = (
+    attr: string,
+    levelName: string,
+    levelIndex: number,
+    options?: { allowAxes?: boolean }
+  ) => {
     const clean = attr.trim()
     if (!clean) return
     const lower = clean.toLowerCase()
-    if (axisNames.has(lower)) return
+    if (!options?.allowAxes && axisNames.has(lower)) return
 
     const nativeId = resolveNativeFieldId(clean)
     if (nativeId) {
@@ -675,10 +681,21 @@ export function buildTemplateFormSlots(
     return slots
   }
 
-  levels.forEach((lvl, idx) => {
-    if (declaresAxes && hasAnyAxes && idx === terminalIndex) return
-    ;(lvl.attributes ?? []).forEach((attr) => pushAttr(attr, lvl.name, idx + 1))
-  })
+  if (scope === 'standalone') {
+    levels.forEach((lvl, idx) => {
+      ;(lvl.attributes ?? []).forEach((attr) =>
+        pushAttr(attr, lvl.name, idx + 1, { allowAxes: true })
+      )
+      ;(lvl.axes ?? []).forEach((attr) =>
+        pushAttr(attr, lvl.name, idx + 1, { allowAxes: true })
+      )
+    })
+  } else {
+    levels.forEach((lvl, idx) => {
+      if (declaresAxes && hasAnyAxes && idx === terminalIndex) return
+      ;(lvl.attributes ?? []).forEach((attr) => pushAttr(attr, lvl.name, idx + 1))
+    })
+  }
 
   const defaultLevelName = levels[0]?.name?.trim() || 'Producto'
   if (opts?.ensureName && !seenNative.has('sys-base-name')) {

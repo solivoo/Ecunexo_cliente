@@ -248,17 +248,31 @@ export function EditCatalogItemPage() {
     [familyLevels, dimensionValuesMap]
   )
 
-  /** Slots de ficha (matriz padre o ítem simple con plantilla). */
-  const modelSlots = useMemo(
-    () =>
-      familyTemplate && !isVariantChild
-        ? buildTemplateFormSlots(familyLevels, 'model', {
-            ensureSku: !isMatrixParent,
-            ensureName: true,
-          })
-        : [],
-    [familyTemplate, familyLevels, isVariantChild, isMatrixParent, systemBaseEpoch]
-  )
+  /** Producto suelto con plantilla de matriz: mostrar attrs + ejes en ficha plana. */
+  const isStandaloneWithTemplate =
+    Boolean(familyTemplate) && !isMatrixParent && !isVariantChild
+
+  /** Slots de ficha (matriz padre, ítem simple o suelto con plantilla). */
+  const modelSlots = useMemo(() => {
+    if (!familyTemplate || isVariantChild) return []
+    if (isStandaloneWithTemplate) {
+      return buildTemplateFormSlots(familyLevels, 'standalone', {
+        ensureSku: true,
+        ensureName: true,
+      })
+    }
+    return buildTemplateFormSlots(familyLevels, 'model', {
+      ensureSku: !isMatrixParent,
+      ensureName: true,
+    })
+  }, [
+    familyTemplate,
+    familyLevels,
+    isVariantChild,
+    isMatrixParent,
+    isStandaloneWithTemplate,
+    systemBaseEpoch,
+  ])
 
   const modelSlotGroups = useMemo(
     () => groupTemplateFormSlotsByLevel(modelSlots),
@@ -1733,6 +1747,9 @@ export function EditCatalogItemPage() {
                       tenantId={tenantId}
                       onUploadMedia={handleUploadMedia}
                       onMediaError={handleMediaError}
+                      searchTags={tags}
+                      onChangeSearchTags={setTags}
+                      suggestedSearchTags={suggestedTags}
                       onColorPaletteUpdated={async () => {
                         if (!tenantId) return
                         const fresh = await listVariantDimensionTemplates(tenantId)
