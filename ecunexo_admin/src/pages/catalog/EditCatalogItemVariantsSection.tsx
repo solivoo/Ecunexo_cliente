@@ -517,13 +517,46 @@ export function EditCatalogItemVariantsSection({
     const axisColumns = matrixAxes.map((axis) => ({
       key: `axis-${axis.name}`,
       header: axis.name,
-      width: axis.type === 'color' ? 76 : 108,
+      width: axis.type === 'color' ? 170 : 108,
       renderCell: (_value: unknown, row: VariantRow) => {
         const raw = resolveRowAxisValue(row, axis.name, parseAttributes)
         if (!raw) {
           return (
             <span className="app-shell__muted" style={{ fontSize: '0.8rem' }}>
               —
+            </span>
+          )
+        }
+        if (axis.type === 'color' && !isHexColorToken(raw)) {
+          // Valor nominal (p. ej. «Gris + Azul»): punto(s) de la paleta + texto.
+          const names = raw
+            .replace(/\(.*?\)/g, '')
+            .split(/[+,]/)
+            .map((v) => v.trim())
+            .filter(Boolean)
+          return (
+            <span
+              title={raw}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.82rem', fontWeight: 600 }}
+            >
+              {names.map((n) => {
+                const swatch = colorPalette.find((p) => p.name.toLowerCase() === n.toLowerCase())?.hex
+                return swatch ? (
+                  <span
+                    key={n}
+                    aria-hidden
+                    style={{
+                      width: 11,
+                      height: 11,
+                      borderRadius: '50%',
+                      backgroundColor: swatch,
+                      border: '1px solid rgba(148, 163, 184, 0.55)',
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : null
+              })}
+              {raw}
             </span>
           )
         }
